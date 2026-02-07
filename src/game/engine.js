@@ -18,6 +18,7 @@ export class GameEngine {
     upgradeManager,
     upgradeModal,
     abilityManager,
+    audio = null,
     autoFire = false,
     onFire = null,
     onTick,
@@ -37,6 +38,7 @@ export class GameEngine {
     this.autoFire = autoFire;
     this.onFire = onFire;
     this.onTick = onTick;
+    this.audio = audio ?? null;
     this.onGameOver = onGameOver;
     this.isRunning = false;
     this.lastTime = 0;
@@ -75,6 +77,7 @@ export class GameEngine {
 
   showUpgradeModal() {
     this.stop();
+    if (this.audio) this.audio.playLevelUp();
     const options = this.upgradeManager.getUpgradeOptions();
     this.upgradeModal.setPlayerState(this.state.player);
     this.upgradeModal.show(options);
@@ -128,8 +131,6 @@ export class GameEngine {
     this.updateProjectiles(delta);
     this.updateEnemies(delta);
     this.updateEnemyProjectiles(delta);
-    this.updateTextPopups(delta);
-
     this.updateTextPopups(delta);
 
     // Calculate DPS (damage over last 1 second)
@@ -300,12 +301,13 @@ export class GameEngine {
 
       if (Math.abs(enemy.y - this.state.player.y) < (GAME_CONFIG.player.height + enemyActualHeight) / 2 &&
         Math.abs(enemyX - playerX) < (GAME_CONFIG.player.width + enemyWidth) / 2) {
+        if (this.audio) this.audio.playDamage();
         this.state.damagePlayer(GAME_CONFIG.damage.onHit, {
           cause: 'collision',
           lane: enemy.lane,
           elapsed: this.state.elapsed,
         });
-        this.spawnShieldBreakEffect(playerX, playerY);
+        this.spawnShieldBreakEffect(playerX, this.state.player.y);
         this.state.enemies.splice(i, 1);
         continue;
       }
@@ -313,6 +315,7 @@ export class GameEngine {
       if (enemy.y >= PLAYFIELD_HEIGHT - enemyActualHeight) {
         this.state.enemies.splice(i, 1);
         this.spawnLeakEffect(enemy.lane, enemy.y, enemy.lateralOffset || 0);
+        if (this.audio) this.audio.playLeak();
         this.state.damagePlayer(GAME_CONFIG.damage.onLeak, {
           cause: 'leak',
           lane: enemy.lane,
@@ -355,6 +358,7 @@ export class GameEngine {
           const isCrit = Math.random() < 0.1; // 10% base crit chance
           if (isCrit) {
             damage *= 2;
+            if (this.audio) this.audio.playCrit();
             this.particles.emitBurst({
               x: enemyX,
               y: enemy.y + enemyActualHeight / 2,
@@ -367,14 +371,16 @@ export class GameEngine {
           // Check if enemy is destroyed
           if (enemy.health <= 0) {
             this.state.enemies.splice(i, 1);
-            this.state.kills++; // Track kill
+            this.state.kills++;
+            if (this.audio) this.audio.playKill();
 
             // Combo Logic
             this.state.combo.count++;
             this.state.combo.timer = GAME_CONFIG.combo.window;
             this.state.combo.maxCombo = Math.max(this.state.combo.maxCombo, this.state.combo.count);
-            if (this.state.combo.count >= GAME_CONFIG.combo.threshold) {
+            if (this.state.combo.count >= GAME_CONFIG.combo.threshold && !this.state.combo.isBoostActive) {
               this.state.combo.isBoostActive = true;
+              if (this.audio) this.audio.playCombo();
             }
 
             const scoreBonus = (enemy.typeData?.scoreMultiplier || 1) * GAME_CONFIG.difficulty.scorePerEnemy;
@@ -387,7 +393,8 @@ export class GameEngine {
               this.powerUps.maybeDrop({ lane: enemy.lane, y: enemy.y + enemyActualHeight / 2, x: enemyX });
             }
           } else {
-            // Hit but not destroyed - show hit effect
+            // Hit but not destroyed
+            if (this.audio && !isCrit) this.audio.playHit();
             this.spawnHitEffect(enemyX, enemy.y + enemyActualHeight / 2);
           }
 

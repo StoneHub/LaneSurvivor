@@ -61,7 +61,6 @@ export class GameState {
     this.damageLog = [];
     this.lastDamage = null;
     this.deathInfo = null;
-    this.deathInfo = null;
     this.isGameOver = false;
 
     // New stats

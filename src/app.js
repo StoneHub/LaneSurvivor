@@ -18,12 +18,14 @@ import { GameOverModal } from './ui/gameOverModal.js';
 import { RunHistory } from './systems/runHistory.js';
 import { RunHistoryPanel } from './ui/runHistoryPanel.js';
 import { AbilityManager } from './systems/abilities.js';
+import { AudioManager } from './systems/audio.js';
 
 export class LaneSurvivorApp {
   constructor({ canvas, hudRoot, controlsRoot, historyRoot }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 
+    this.audio = new AudioManager();
     this.state = new GameState();
     this.player = new Player(this.state);
     this.spawner = new EnemySpawner(this.state);
@@ -46,7 +48,10 @@ export class LaneSurvivorApp {
     this.upgradeManager = new UpgradeManager(this.state);
     this.upgradeModal = new UpgradeModal(
       document.getElementById('upgradeModal'),
-      (key) => this.engine.applyUpgrade(key)
+      (key) => {
+        this.audio.playSelect();
+        this.engine.applyUpgrade(key);
+      }
     );
 
     this.settingsModal = new SettingsModal(
@@ -68,6 +73,10 @@ export class LaneSurvivorApp {
     });
     this.runHistoryPanel.update(this.runHistory);
 
+    // XP bar elements
+    this.xpFill = document.querySelector('[data-xp-fill]');
+    this.xpLabel = document.querySelector('[data-xp-label]');
+
     this.engine = new GameEngine({
       state: this.state,
       player: this.player,
@@ -80,6 +89,7 @@ export class LaneSurvivorApp {
       upgradeManager: this.upgradeManager,
       upgradeModal: this.upgradeModal,
       abilityManager: this.abilityManager,
+      audio: this.audio,
       autoFire: true,
       onFire: () => this.performFire(),
       onTick: (state) => this.onTick(state),
@@ -100,13 +110,32 @@ export class LaneSurvivorApp {
     window.addEventListener('resize', () => this.handleResize());
     this.handleResize();
     this.hud.update(this.state);
-    this.engine.start();
+
+    // Start screen handling - wait for user interaction before starting
+    this.startScreen = document.getElementById('startScreen');
+    this.started = false;
+
+    const beginGame = () => {
+      if (this.started) return;
+      this.started = true;
+      this.audio.init();
+      this.audio.resume();
+      this.startScreen.classList.add('hidden');
+      this.engine.start();
+    };
+
+    this.startScreen.addEventListener('click', beginGame);
+    document.addEventListener('keydown', (e) => {
+      if (!this.started && (e.code === 'Space' || e.code === 'Enter')) {
+        e.preventDefault();
+        beginGame();
+      }
+    });
   }
 
   computeMetrics() {
     const container = this.canvas.parentElement;
     const width = container.clientWidth || window.innerWidth;
-    // Use full available height from the container (which is now flexed)
     const height = container.clientHeight || window.innerHeight;
     const dpr = window.devicePixelRatio || 1;
 
@@ -139,7 +168,6 @@ export class LaneSurvivorApp {
     };
   }
 
-  // Dynamically resize the game canvas and UI elements to fit the viewport.
   handleResize() {
     this.metrics = this.computeMetrics();
     this.renderer.setMetrics(this.metrics);
@@ -147,14 +175,24 @@ export class LaneSurvivorApp {
 
   onTick(state) {
     this.hud.update(state);
+    this.updateXPBar(state);
+  }
+
+  updateXPBar(state) {
+    const player = state.player;
+    const pct = Math.min(100, (player.xp / player.xpToNext) * 100);
+    if (this.xpFill) {
+      this.xpFill.style.width = `${pct}%`;
+    }
+    if (this.xpLabel) {
+      this.xpLabel.textContent = `LVL ${player.level} \u00b7 ${Math.floor(player.xp)} / ${player.xpToNext} XP`;
+    }
   }
 
   onGameOver(state) {
-    // Save run to history
+    this.audio.playGameOver();
     this.runHistory.saveRun(state);
     this.runHistoryPanel.update(this.runHistory);
-
-    // Show game over modal
     this.gameOverModal.show(state);
   }
 
@@ -165,8 +203,9 @@ export class LaneSurvivorApp {
     this.forces.reset();
     this.spawner.spawnInterval = GAME_CONFIG.enemy.spawnInterval;
     this.engine.lastTime = performance.now();
-    this.engine.gameOverTriggered = false; // Reset the flag
+    this.engine.gameOverTriggered = false;
     this.hud.update(this.state);
+    this.updateXPBar(this.state);
     this.engine.start();
   }
 
@@ -177,6 +216,8 @@ export class LaneSurvivorApp {
   performFire() {
     const result = this.player.fire();
     if (!result) return;
+
+    this.audio.playFire();
 
     const { lane, muzzleY } = result;
     const playerState = this.state.player;

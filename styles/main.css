@@ -1,7 +1,18 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&display=swap');
+
 :root {
   color-scheme: dark;
-  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Roboto', sans-serif;
-  background: radial-gradient(circle at top, #0f172a, #020617 60%);
+  --font-display: 'Orbitron', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', 'Courier New', monospace;
+  --neon-cyan: #00f0ff;
+  --neon-pink: #ff2d95;
+  --neon-purple: #a855f7;
+  --neon-gold: #fbbf24;
+  --surface-dark: rgba(4, 6, 16, 0.95);
+  --surface-card: rgba(10, 14, 30, 0.72);
+  --border-glow: rgba(0, 240, 255, 0.2);
+  font-family: var(--font-mono);
+  background: #020410;
   color: #e2e8f0;
 }
 
@@ -15,34 +26,47 @@ body {
   display: flex;
   justify-content: center;
   align-items: stretch;
-  padding: clamp(16px, 4vw, 48px);
+  padding: clamp(12px, 3vw, 32px);
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(0, 240, 255, 0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 100%, rgba(255, 45, 149, 0.04) 0%, transparent 50%),
+    #020410;
 }
 
 #app {
-  width: min(1200px, 100%);
+  width: min(1280px, 100%);
   height: 100vh;
-  /* Fill viewport */
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 2vw, 24px);
+  gap: clamp(10px, 1.5vw, 20px);
   padding-bottom: 12px;
 }
 
+/* ─── Header ─── */
 .app-header {
   flex-shrink: 0;
-  /* Don't shrink header */
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(0, 240, 255, 0.1);
 }
 
 .app-header h1 {
   margin: 0;
-  font-size: clamp(1.5rem, 4vw, 2.2rem);
-  letter-spacing: 0.08em;
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 4vw, 2.2rem);
+  font-weight: 900;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
+  background: linear-gradient(135deg, var(--neon-cyan), #58e2ff, var(--neon-pink));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 0 12px rgba(0, 240, 255, 0.4));
 }
 
 .app-header .subtitle {
@@ -51,94 +75,108 @@ body {
   font-size: clamp(0.8rem, 2.5vw, 1rem);
 }
 
+.icon-btn {
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.2);
+  border-radius: 10px;
+  color: var(--neon-cyan);
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 1.1rem;
+  transition: all 0.2s ease;
+}
+
+.icon-btn:hover {
+  background: rgba(0, 240, 255, 0.15);
+  border-color: rgba(0, 240, 255, 0.4);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.2);
+}
+
+/* ─── Game Layout ─── */
 .game-layout {
   flex: 1;
-  /* Fill remaining space */
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
-  gap: clamp(16px, 2.5vw, 32px);
+  gap: clamp(12px, 2vw, 24px);
   align-items: stretch;
-  /* Stretch both columns */
   min-height: 0;
-  /* Allow shrinking */
 }
 
 [data-layout='mobile'] .game-layout {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr auto;
-  /* Game takes priority */
   overflow-y: auto;
-  /* Allow scrolling if needed */
 }
 
+/* ─── Game Panel (canvas container) ─── */
 .game-panel {
   position: relative;
-  background: linear-gradient(145deg, rgba(148, 163, 184, 0.06), rgba(15, 23, 42, 0.5));
-  border-radius: 20px;
-  border: 1px solid rgba(148, 163, 184, 0.15);
-  padding: clamp(12px, 2vw, 20px);
-  box-shadow: 0 30px 70px rgba(15, 23, 42, 0.45);
-  /* Remove fixed aspect ratio */
-  /* aspect-ratio: 9 / 16; */
+  background: var(--surface-dark);
+  border-radius: 16px;
+  border: 1px solid var(--border-glow);
+  padding: clamp(8px, 1.5vw, 14px);
+  box-shadow:
+    0 0 30px rgba(0, 240, 255, 0.08),
+    0 20px 60px rgba(0, 0, 0, 0.5),
+    inset 0 0 60px rgba(0, 240, 255, 0.02);
   display: flex;
   flex-direction: column;
   height: 100%;
-  /* Fill container */
   min-height: 0;
-  /* Allow shrinking */
 }
 
 [data-layout='mobile'] .game-panel {
   aspect-ratio: auto;
   min-height: 60vh;
-  /* Ensure game has space on mobile */
 }
 
 canvas {
   flex: 1;
   width: 100%;
   height: 100%;
-  border-radius: 12px;
-  background: #020617;
+  border-radius: 8px;
+  background: #020410;
   touch-action: none;
-  /* Prevent default touch actions on canvas */
+  image-rendering: pixelated;
 }
 
+/* ─── HUD ─── */
 .hud {
   position: absolute;
-  top: clamp(12px, 2vw, 20px);
-  left: clamp(12px, 2vw, 20px);
-  right: clamp(12px, 2vw, 20px);
+  top: clamp(12px, 2vw, 18px);
+  left: clamp(12px, 2vw, 18px);
+  right: clamp(12px, 2vw, 18px);
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-  /* Smaller minmax */
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 6px;
   pointer-events: none;
-  /* Let clicks pass through */
 }
 
 .hud-card {
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  backdrop-filter: blur(10px);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(4, 6, 16, 0.75);
+  border: 1px solid rgba(0, 240, 255, 0.12);
+  backdrop-filter: blur(8px);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .hud-card .label {
-  font-size: 0.7rem;
-  letter-spacing: 0.12em;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(148, 163, 184, 0.8);
+  color: rgba(0, 240, 255, 0.6);
 }
 
 .hud-card .value {
+  font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(1rem, 2.5vw, 1.2rem);
+  font-size: clamp(0.85rem, 2vw, 1.1rem);
+  color: #e2e8f0;
 }
 
 .hud-card .status {
@@ -146,205 +184,68 @@ canvas {
   color: #f87171;
 }
 
+/* ─── XP Bar ─── */
+.xp-bar-container {
+  position: absolute;
+  bottom: clamp(8px, 1.5vw, 14px);
+  left: clamp(12px, 2vw, 18px);
+  right: clamp(12px, 2vw, 18px);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.xp-bar-track {
+  height: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 3px;
+  border: 1px solid rgba(168, 85, 247, 0.2);
+  overflow: hidden;
+}
+
+.xp-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--neon-purple), #c084fc);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.5);
+}
+
+.xp-bar-label {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: rgba(168, 85, 247, 0.7);
+  text-align: center;
+  margin-top: 2px;
+  letter-spacing: 0.1em;
+}
+
+/* ─── Info Panel ─── */
 .info-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   overflow-y: auto;
-  /* Scroll info if it gets too long */
 }
 
 .info-card {
-  padding: clamp(16px, 3vw, 24px);
-  border-radius: 18px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  padding: clamp(14px, 2.5vw, 20px);
+  border-radius: 14px;
+  background: var(--surface-card);
+  border: 1px solid rgba(0, 240, 255, 0.1);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .info-card h2 {
   margin: 0;
-  font-size: clamp(1.1rem, 3vw, 1.4rem);
-}
-
-.info-card ul {
-  margin: 0;
-  padding-left: 18px;
-  display: grid;
-  gap: 6px;
-  font-size: 0.95rem;
-}
-
-.info-card li {
-  line-height: 1.4;
-}
-
-.touch-controls {
-  display: none;
-  margin-top: auto;
-  /* Push to bottom */
-  padding-top: 12px;
-  gap: 12px;
-  z-index: 20;
-}
-
-/* Show touch controls if detected or on mobile layout */
-[data-touch='true'] .touch-controls,
-[data-layout='mobile'] .touch-controls {
-  display: flex;
-  justify-content: space-between;
-}
-
-.touch-button {
-  flex: 1;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(94, 234, 212, 0.4);
-  background: rgba(15, 118, 110, 0.4);
-  color: #ccfbf1;
-  font-size: 1.1rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  backdrop-filter: blur(10px);
-}
-
-.touch-button:active {
-  transform: scale(0.97);
-}
-
-.restart-tip {
-  font-size: 0.85rem;
-  color: rgba(148, 163, 184, 0.7);
-}
-
-.milestone-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.milestone-card .milestone-title {
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-size: 0.85rem;
-  color: rgba(94, 234, 212, 0.8);
-}
-
-.milestone-card .milestone-item {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px;
-  align-items: start;
-  font-size: 0.95rem;
-}
-
-.milestone-card .milestone-item span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(94, 234, 212, 0.18);
-  color: #5eead4;
-  font-weight: 600;
-}
-
-footer {
-  font-size: 0.82rem;
-  color: rgba(148, 163, 184, 0.68);
-  text-align: center;
-}
-
-.combo-meter {
-  position: absolute;
-  top: 20%;
-  left: 50%;
-  transform: translateX(-50%);
-  text-align: center;
-  pointer-events: none;
-  z-index: 20;
-  transition: opacity 0.2s;
-}
-
-.combo-meter.hidden {
-  opacity: 0;
-}
-
-.combo-count {
-  font-size: 4rem;
-  font-weight: 900;
-  color: #fbbf24;
-  text-shadow: 0 0 20px rgba(251, 191, 36, 0.5);
-  line-height: 1;
-}
-
-.combo-label {
-  font-size: 1.2rem;
+  font-family: var(--font-display);
+  font-size: clamp(0.9rem, 2.5vw, 1.1rem);
   font-weight: 700;
-  right: clamp(12px, 2vw, 20px);
-  z-index: 10;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-  /* Smaller minmax */
-  gap: 8px;
-  pointer-events: none;
-  /* Let clicks pass through */
-}
-
-.hud-card {
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  backdrop-filter: blur(10px);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.hud-card .label {
-  font-size: 0.7rem;
-  letter-spacing: 0.12em;
+  color: var(--neon-cyan);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(148, 163, 184, 0.8);
-}
-
-.hud-card .value {
-  font-weight: 600;
-  font-size: clamp(1rem, 2.5vw, 1.2rem);
-}
-
-.hud-card .status {
-  font-size: 0.85rem;
-  color: #f87171;
-}
-
-.info-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow-y: auto;
-  /* Scroll info if it gets too long */
-}
-
-.info-card {
-  padding: clamp(16px, 3vw, 24px);
-  border-radius: 18px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.info-card h2 {
-  margin: 0;
-  font-size: clamp(1.1rem, 3vw, 1.4rem);
 }
 
 .info-card ul {
@@ -352,23 +253,23 @@ footer {
   padding-left: 18px;
   display: grid;
   gap: 6px;
-  font-size: 0.95rem;
+  font-size: 0.88rem;
+  color: rgba(226, 232, 240, 0.8);
 }
 
 .info-card li {
   line-height: 1.4;
 }
 
+/* ─── Touch Controls ─── */
 .touch-controls {
   display: none;
   margin-top: auto;
-  /* Push to bottom */
   padding-top: 12px;
-  gap: 12px;
+  gap: 10px;
   z-index: 20;
 }
 
-/* Show touch controls if detected or on mobile layout */
 [data-touch='true'] .touch-controls,
 [data-layout='mobile'] .touch-controls {
   display: flex;
@@ -378,26 +279,25 @@ footer {
 .touch-button {
   flex: 1;
   padding: 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(94, 234, 212, 0.4);
-  background: rgba(15, 118, 110, 0.4);
-  color: #ccfbf1;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  background: rgba(0, 240, 255, 0.08);
+  color: var(--neon-cyan);
+  font-family: var(--font-mono);
   font-size: 1.1rem;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
+  transition: all 0.15s ease;
 }
 
 .touch-button:active {
-  transform: scale(0.97);
+  transform: scale(0.95);
+  background: rgba(0, 240, 255, 0.15);
 }
 
-.restart-tip {
-  font-size: 0.85rem;
-  color: rgba(148, 163, 184, 0.7);
-}
-
+/* ─── Milestone Card ─── */
 .milestone-card {
   display: flex;
   flex-direction: column;
@@ -405,11 +305,12 @@ footer {
 }
 
 .milestone-card .milestone-title {
+  font-family: var(--font-display);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  font-size: 0.85rem;
-  color: rgba(94, 234, 212, 0.8);
+  font-size: 0.75rem;
+  color: var(--neon-cyan);
 }
 
 .milestone-card .milestone-item {
@@ -417,27 +318,25 @@ footer {
   grid-template-columns: auto 1fr;
   gap: 12px;
   align-items: start;
-  font-size: 0.95rem;
+  font-size: 0.88rem;
 }
 
 .milestone-card .milestone-item span {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: rgba(94, 234, 212, 0.18);
-  color: #5eead4;
-  font-weight: 600;
+  background: rgba(0, 240, 255, 0.1);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  color: var(--neon-cyan);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.75rem;
 }
 
-footer {
-  font-size: 0.82rem;
-  color: rgba(148, 163, 184, 0.68);
-  text-align: center;
-}
-
+/* ─── Combo Meter ─── */
 .combo-meter {
   position: absolute;
   top: 20%;
@@ -454,18 +353,20 @@ footer {
 }
 
 .combo-count {
-  font-size: 4rem;
+  font-family: var(--font-display);
+  font-size: 3.5rem;
   font-weight: 900;
-  color: #fbbf24;
-  text-shadow: 0 0 20px rgba(251, 191, 36, 0.5);
+  color: var(--neon-gold);
+  text-shadow: 0 0 30px rgba(251, 191, 36, 0.6);
   line-height: 1;
 }
 
 .combo-label {
-  font-size: 1.2rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
   font-weight: 700;
   color: #fff;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.3em;
   text-transform: uppercase;
 }
 
@@ -474,49 +375,106 @@ footer {
 }
 
 @keyframes comboPulse {
-  0% {
-    transform: translateX(-50%) scale(1.5);
-  }
-
-  100% {
-    transform: translateX(-50%) scale(1);
-  }
+  0% { transform: translateX(-50%) scale(1.5); }
+  100% { transform: translateX(-50%) scale(1); }
 }
 
-/* Upgrade Modal - Non-blocking Overlay */
+/* ─── Start Screen Overlay ─── */
+.start-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 4, 16, 0.92);
+  border-radius: 16px;
+  transition: opacity 0.4s ease;
+  cursor: pointer;
+}
+
+.start-screen.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.start-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 6vw, 3.5rem);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, var(--neon-cyan), var(--neon-pink));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 20px rgba(0, 240, 255, 0.5));
+  margin-bottom: 16px;
+}
+
+.start-prompt {
+  font-family: var(--font-mono);
+  font-size: clamp(0.85rem, 2vw, 1.1rem);
+  color: rgba(0, 240, 255, 0.7);
+  letter-spacing: 0.15em;
+  animation: promptBlink 1.5s ease-in-out infinite;
+}
+
+@keyframes promptBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.start-controls {
+  margin-top: 32px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: rgba(226, 232, 240, 0.4);
+  text-align: center;
+  line-height: 1.8;
+}
+
+.start-controls kbd {
+  display: inline-block;
+  padding: 2px 8px;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.2);
+  border-radius: 4px;
+  color: var(--neon-cyan);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+/* ─── Upgrade Modal Overrides ─── */
 #upgradeModal {
   background: rgba(0, 0, 0, 0.2) !important;
-  /* More transparent and override modal.css */
   pointer-events: none;
-  /* Let clicks pass through outside panel */
   align-items: flex-start;
-  /* Align to top */
   padding-top: 10vh;
 }
 
 .upgrade-panel {
-  background: rgba(15, 23, 42, 0.95);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: var(--surface-dark);
+  border: 1px solid rgba(0, 240, 255, 0.25);
   pointer-events: auto;
-  /* Re-enable clicks on panel */
   position: relative;
   overflow: hidden;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(0, 240, 255, 0.1);
 }
 
 .upgrade-timer-bar {
   position: absolute;
   top: 0;
   left: 0;
-  height: 4px;
-  background: #fbbf24;
+  height: 3px;
+  background: var(--neon-gold);
   width: 100%;
   transition: width 0.1s linear, background-color 0.3s;
 }
 
 .upgrade-card {
   position: relative;
-  /* For number badge */
   transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -527,21 +485,68 @@ footer {
   left: -10px;
   width: 24px;
   height: 24px;
-  background: #334155;
-  color: #fff;
+  background: rgba(0, 240, 255, 0.15);
+  color: var(--neon-cyan);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-family: var(--font-display);
   font-weight: bold;
   font-size: 0.8rem;
-  border: 2px solid #475569;
+  border: 1px solid rgba(0, 240, 255, 0.3);
   z-index: 10;
 }
 
 .upgrade-card.highlight {
   transform: scale(1.05);
-  border-color: #fbbf24;
-  box-shadow: 0 0 20px rgba(251, 191, 36, 0.4);
-  background: rgba(251, 191, 36, 0.1);
+  border-color: var(--neon-gold);
+  box-shadow: 0 0 24px rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+/* ─── Footer ─── */
+footer {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: rgba(148, 163, 184, 0.4);
+  text-align: center;
+}
+
+footer code {
+  color: rgba(0, 240, 255, 0.5);
+}
+
+/* ─── Settings Modal ─── */
+.settings-panel {
+  font-family: var(--font-mono);
+}
+
+.settings-title {
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+}
+
+.setting-label {
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+}
+
+.close-settings-btn {
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: rgba(0, 240, 255, 0.1);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  color: var(--neon-cyan);
+  padding: 10px 24px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.close-settings-btn:hover {
+  background: rgba(0, 240, 255, 0.18);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.2);
 }

@@ -1,5 +1,3 @@
-// TODO: Add animation effects for modal entrance
-// IDEA: Add stats breakdown (enemies killed, upgrades obtained, etc.)
 export class GameOverModal {
   constructor(root) {
     this.root = root;
@@ -17,6 +15,10 @@ export class GameOverModal {
     const lane = deathInfo.lane !== null && deathInfo.lane !== undefined
       ? `Lane ${deathInfo.lane + 1}`
       : 'Unknown Lane';
+    const kills = state.kills || 0;
+    const level = state.player?.level || 1;
+    const maxCombo = state.combo?.maxCombo || 0;
+    const passed = state.enemiesPassed || 0;
 
     this.root.innerHTML = `
       <div class="game-over-content">
@@ -32,6 +34,26 @@ export class GameOverModal {
           </div>
           <div class="stat-row">
             <div class="stat-item">
+              <span class="stat-label">Kills</span>
+              <span class="stat-value">${kills.toLocaleString()}</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Level Reached</span>
+              <span class="stat-value">${level}</span>
+            </div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-item">
+              <span class="stat-label">Max Combo</span>
+              <span class="stat-value">${maxCombo}x</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Enemies Passed</span>
+              <span class="stat-value">${passed}</span>
+            </div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-item">
               <span class="stat-label">Cause of Death</span>
               <span class="stat-value">${cause}</span>
             </div>
@@ -42,7 +64,7 @@ export class GameOverModal {
           </div>
         </div>
         <button class="restart-button" data-restart>
-          <span class="restart-icon">↻</span>
+          <span class="restart-icon">&#8635;</span>
           <span class="restart-text">Press R to Restart</span>
         </button>
       </div>
@@ -50,7 +72,6 @@ export class GameOverModal {
 
     this.root.classList.add('active');
 
-    // Add click handler for restart button
     const restartBtn = this.root.querySelector('[data-restart]');
     if (restartBtn && this.onRestart) {
       restartBtn.onclick = () => this.onRestart();
@@ -71,7 +92,7 @@ export class GameOverModal {
         return 'Enemy Leaked';
       case 'collision':
         return 'Direct Collision';
-      case 'projectile':
+      case 'enemy-projectile':
         return 'Enemy Fire';
       default:
         return 'Destroyed';

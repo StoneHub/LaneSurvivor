@@ -4,6 +4,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#020410" />
   <title>Lane Survivor</title>
   <link rel="stylesheet" href="styles/main.css" />
   <link rel="stylesheet" href="styles/modal.css" />
@@ -16,12 +17,23 @@
     <header class="app-header">
       <h1>Lane Survivor</h1>
       <div class="header-controls">
-        <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙️</button>
+        <button id="settingsBtn" class="icon-btn" aria-label="Settings">&#9881;</button>
       </div>
     </header>
     <main class="game-layout">
       <section class="game-panel">
         <canvas id="game-canvas" aria-label="Lane Survivor playfield"></canvas>
+
+        <!-- Start screen overlay -->
+        <div class="start-screen" id="startScreen">
+          <div class="start-title">Lane Survivor</div>
+          <div class="start-prompt">Press Space or Tap to Start</div>
+          <div class="start-controls">
+            <kbd>A</kbd> / <kbd>D</kbd> Move &nbsp; <kbd>Space</kbd> Fire &nbsp; <kbd>Q</kbd> / <kbd>E</kbd> Abilities<br>
+            <kbd>R</kbd> Restart &nbsp; <kbd>1</kbd>-<kbd>3</kbd> Choose Upgrades
+          </div>
+        </div>
+
         <div class="hud" data-hud>
           <div class="hud-card">
             <span class="label">Score</span>
@@ -29,7 +41,7 @@
           </div>
           <div class="hud-card">
             <span class="label">Health</span>
-            <span class="value" data-health>❤️❤️❤️❤️❤️</span>
+            <span class="value" data-health>&#10084;&#10084;&#10084;&#10084;&#10084;</span>
           </div>
           <div class="hud-card">
             <span class="label">Survival</span>
@@ -56,15 +68,24 @@
             <span class="value" data-passed>0</span>
           </div>
         </div>
+
+        <!-- XP progress bar -->
+        <div class="xp-bar-container" data-xp-bar>
+          <div class="xp-bar-track">
+            <div class="xp-bar-fill" data-xp-fill></div>
+          </div>
+          <div class="xp-bar-label" data-xp-label>LVL 1 &middot; 0 / 10 XP</div>
+        </div>
+
         <div id="combo-meter" class="combo-meter hidden">
           <div class="combo-count" data-combo-count>0</div>
           <div class="combo-label">COMBO</div>
         </div>
         <div class="touch-controls" data-touch-controls>
-          <button class="touch-button" data-action="move-left" aria-label="Move left">⟵</button>
-          <button class="touch-button" data-action="fire" aria-label="Fire">🔥</button>
-          <button class="touch-button" data-action="move-right" aria-label="Move right">⟶</button>
-          <button class="touch-button" data-action="restart" aria-label="Restart">↻</button>
+          <button class="touch-button" data-action="move-left" aria-label="Move left">&#10229;</button>
+          <button class="touch-button" data-action="fire" aria-label="Fire">FIRE</button>
+          <button class="touch-button" data-action="move-right" aria-label="Move right">&#10230;</button>
+          <button class="touch-button" data-action="restart" aria-label="Restart">&#8635;</button>
         </div>
       </section>
       <aside class="info-panel">
@@ -76,32 +97,29 @@
           <ul>
             <li>Slide between four quantum lanes to dodge neon foes.</li>
             <li>Tap anywhere or press space to unleash projectiles.</li>
-            <li>Leaks cost health — survive as long as you can.</li>
-            <li>Performance-tuned for 60 FPS on Raspberry Pi 2B.</li>
+            <li>Leaks cost health &mdash; survive as long as you can.</li>
+            <li>Collect XP orbs to level up and choose upgrades.</li>
+            <li>Activate abilities with Q (lane clear) and E (side blast).</li>
           </ul>
         </article>
         <article class="info-card milestone-card">
-          <div class="milestone-title">Current Milestone · Playtest Sprint</div>
+          <div class="milestone-title">Controls</div>
           <div class="milestone-item">
-            <span>1</span>
-            <p>Deploy this static build to your Pi 2B or GitHub Pages and verify responsive layout on Android slabs and
-              foldables.</p>
+            <span>&#9654;</span>
+            <p><strong>A/D</strong> or <strong>Arrow Keys</strong> &mdash; Switch lanes</p>
           </div>
           <div class="milestone-item">
-            <span>2</span>
-            <p>Gather 10+ survival runs noting score, survival time, and perceived lag; log issues in
-              <code>docs/milestone-notes.md</code>.</p>
+            <span>&#9679;</span>
+            <p><strong>Space</strong> &mdash; Fire (auto-fire is on by default)</p>
           </div>
           <div class="milestone-item">
-            <span>3</span>
-            <p>Prioritize next tweaks (balance, art, audio) based on playtest notes for the upcoming enhancement sprint.
-            </p>
+            <span>&#9733;</span>
+            <p><strong>Q/E</strong> &mdash; Activate special abilities when collected</p>
           </div>
         </article>
       </aside>
     </main>
-    <footer>Ready for static hosting — copy to any web server or run <code>python -m http.server</code> locally.
-    </footer>
+    <footer>Lane Survivor &middot; Zero-dependency neon survival shooter</footer>
   </div>
   <script type="module" src="src/main.js"></script>
 
@@ -115,7 +133,7 @@
 
   <div id="settingsModal" class="modal">
     <div class="settings-panel">
-      <div class="settings-title">⚙️ Settings</div>
+      <div class="settings-title">Settings</div>
 
       <div class="setting-item">
         <label class="setting-label">Auto-Collect XP</label>
