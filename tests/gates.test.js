@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRng } from '../src/sim/rng.js';
 import {
-  createGate, chargeGate, gateValue, gateLabel, isBlue, isMaxed, squadAfterGate, weaponAfterGate, rollGatePair,
+  createGate, chargeGate, gateValue, gateLabel, isBlue, isMaxed, squadAfterGate, weaponAfterGate,
+  rollGatePair, rollSideVault, rollChainGates,
 } from '../src/sim/gates.js';
 
 const add = (start, o = {}) => createGate({ kind: 'add', start, perSecond: 4, max: 12, ...o });
@@ -87,4 +88,35 @@ test('every rolled pair offers one side that is never a squad trap', () => {
       assert.ok(isBlue(g) && isMaxed(g), 'every red gate can be shot blue');
     }
   }
+});
+
+test('side vaults always carry armor HP and an unlocked positive reward', () => {
+  const rng = createRng(42);
+  for (let i = 0; i < 600; i++) {
+    const wave = 1 + (i % 12);
+    const tier = i % 3;
+    const evolved = i % 2 === 0;
+    const v = rollSideVault(rng, { wave, tier, squad: 40, weapon: { id: 'laser', level: 4, evolved } });
+    assert.ok(v.armor >= 60, `armor ${v.armor}`);
+    assert.ok(isBlue(v.gate), `vault reward must be positive: ${JSON.stringify(v.gate)}`);
+    assert.ok(isMaxed(v.gate), `vault reward is ready once cracked: ${JSON.stringify(v.gate)}`);
+    if (evolved) assert.notEqual(v.gate.kind, 'weapon');
+    const lbl = gateLabel(v.gate);
+    assert.ok(lbl.big && lbl.small, JSON.stringify(lbl));
+  }
+});
+
+test('conveyor chain gates start blue, upgrade under fire on later waves, and cap with a gold finisher from wave 3', () => {
+  const rng = createRng(7);
+  const early = rollChainGates(rng, { wave: 1, count: 5 });
+  assert.equal(early.length, 5);
+  assert.ok(early.every((c) => isBlue(c.gate) && !c.gold));
+
+  const late = rollChainGates(rng, { wave: 5, count: 9 });
+  assert.equal(late.length, 9);
+  assert.equal(late.at(-1).gold, true);
+  assert.ok(late.every((c) => isBlue(c.gate)));
+  const before = gateValue(late[0].gate);
+  chargeGate(late[0].gate, 2);
+  assert.ok(gateValue(late[0].gate) > before && isMaxed(late[0].gate));
 });

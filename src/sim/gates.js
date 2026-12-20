@@ -1,4 +1,4 @@
-import { PLAYER, clamp } from './config.js';
+import { PLAYER, clamp, enemyHpScale } from './config.js';
 import { WEAPONS, MAX_WEAPON_LEVEL } from './weapons.js';
 import { TROOPS, noTroops, pickTroop, troopName } from './troops.js';
 
@@ -11,8 +11,16 @@ import { TROOPS, noTroops, pickTroop, troopName } from './troops.js';
 //   rate    "×2 FIRE RATE"    tenths, timed buff, red below ×1
 //   recruit "+2 SNIPERS"      specialists, red at zero
 //   weapon  "SPREAD SHOT"     locked (red) until charge reaches `lock`
+//   pickup  "OVERDRIVE"       instant pickup reward, used inside side vaults
 
 export const RATE_BUFF_SECONDS = 9;
+
+const PICKUP_LABELS = {
+  overdrive: { big: '×2', small: 'OVERDRIVE' },
+  magnet: { big: 'MAGNET', small: 'VACUUM' },
+  nuke: { big: 'NUKE', small: 'CLEAR ALL' },
+  recruits: { big: 'SQUAD', small: 'RECRUITS' },
+};
 
 export function createGate(spec) {
   return { charge: 0, ...spec };
@@ -21,6 +29,7 @@ export function createGate(spec) {
 const tenths = (v) => Math.round(v * 10) / 10;
 
 export function gateValue(gate) {
+  if (gate.kind === 'pickup') return 1;
   if (gate.kind === 'weapon') return gate.charge >= gate.lock ? 1 : 0;
   const raw = gate.start + gate.charge * gate.perSecond;
   return gate.kind === 'add' || gate.kind === 'recruit'
@@ -30,12 +39,14 @@ export function gateValue(gate) {
 
 export function isBlue(gate) {
   const v = gateValue(gate);
+  if (gate.kind === 'pickup') return true;
   if (gate.kind === 'add' || gate.kind === 'recruit') return v > 0;
   if (gate.kind === 'weapon') return v === 1;
   return v >= 1;
 }
 
 export function isMaxed(gate) {
+  if (gate.kind === 'pickup') return true;
   return gate.kind === 'weapon' ? isBlue(gate) : gateValue(gate) >= gate.max;
 }
 
@@ -53,6 +64,7 @@ export function chargeGate(gate, seconds) {
 }
 
 export function gateLabel(gate) {
+  if (gate.kind === 'pickup') return PICKUP_LABELS[gate.pickup];
   const v = gateValue(gate);
   if (gate.kind === 'add') return { big: v > 0 ? `+${v}` : `${v}`, small: 'SQUAD' };
   if (gate.kind === 'recruit') return { big: v > 0 ? `+${v}` : '0', small: troopName(gate.troop, gate.max) };
@@ -121,4 +133,81 @@ export function rollGatePair(rng, { wave, weapon, squad = 10, troops = noTroops(
   ]).make();
   const steady = rng.chance(0.78) ? safe() : rate();
   return rng.chance(0.5) ? [steady, gamble] : [gamble, steady];
+}
+
+// An armored side-lane vault: a chunky red HP pedestal topped with a juicy
+// powerup gate. Sits outside the enemy lane so you choose whether to spend
+// fire chewing through it while the horde closes in.
+export function rollSideVault(rng, { wave, weapon, squad = 10, troops = noTroops(), tier = 0 }) {
+  const armor = Math.max(60, Math.round((62 + tier * 48) * enemyHpScale(wave) * (1 + 0.16 * (wave - 1))));
+  const squadBonus = Math.round((5 + wave * 1.6 + tier * 4) * rng.range(0.92, 1.12));
+  const troop = pickTroop(rng, troops);
+
+  const bigSquad = () => ({
+    gate: createGate({ kind: 'add', start: squadBonus, perSecond: 0, max: squadBonus }),
+    gold: tier >= 1 || squadBonus >= 16,
+  });
+  const boost = () => {
+    const val = tenths(Math.min(2.3, 1.6 + tier * 0.2 + wave * 0.04));
+    return { gate: createGate({ kind: 'rate', start: val, perSecond: 0, max: val }), gold: true };
+  };
+  const enlistVault = () => {
+    const count = Math.max(1, Math.min(TROOPS[troop].pack, tier >= 1 ? TROOPS[troop].pack : Math.ceil(TROOPS[troop].pack * 0.6)));
+    return { gate: createGate({ kind: 'recruit', troop, start: count, perSecond: 0, max: count }), gold: true };
+  };
+  const multiply = () => {
+    const cap = mulCap(squad);
+    const val = tenths(Math.min(cap, Math.max(1.1, 1.15 + tier * 0.08)));
+    return { gate: createGate({ kind: 'mul', start: val, perSecond: 0, max: val }), gold: true };
+  };
+  const gun = () => ({
+    gate: createGate({
+      kind: 'weapon',
+      weapon: rng.pick(Object.keys(WEAPONS).filter((id) => id !== 'blaster' || weapon.id === 'blaster')),
+      lock: 0,
+    }),
+    gold: true,
+  });
+  const pickup = () => ({
+    gate: createGate({ kind: 'pickup', pickup: rng.pick(['overdrive', 'nuke', 'magnet']) }),
+    gold: true,
+  });
+
+  const rolled = rng.weighted([
+    { make: bigSquad, weight: 4.2 },
+    { make: boost, weight: 2.6 },
+    { make: enlistVault, weight: troop ? 2.0 : 0 },
+    { make: multiply, weight: wave >= 4 || tier >= 2 ? 0.9 : 0 },
+    { make: gun, weight: weapon.evolved ? 0 : 1.5 },
+    { make: pickup, weight: wave >= 2 ? 1.8 : 0 },
+  ]).make();
+
+  return { armor, ...rolled };
+}
+
+// A ridiculous stacked conveyor of rapid-fire +1/+2 gates down one outer lane.
+// Each gate starts blue and pops higher under a quick burst of fire; longer
+// waves cap the train with a gold finisher gate.
+export function rollChainGates(rng, { wave, count, squad = 10, troops = noTroops() }) {
+  const start = 1;
+  const max = wave >= 5 ? 2 : 1;
+  const perSecond = 2.0;
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    const isFinisher = wave >= 3 && i === count - 1;
+    if (isFinisher) {
+      const troop = pickTroop(rng, troops);
+      const bonus = Math.round(4 + wave * 0.9);
+      const finish = rng.weighted([
+        { make: () => createGate({ kind: 'add', start: bonus, perSecond: 0, max: bonus }), weight: 4 },
+        { make: () => createGate({ kind: 'rate', start: 1.7, perSecond: 0, max: 1.7 }), weight: 2.6 },
+        { make: () => createGate({ kind: 'recruit', troop, start: Math.max(1, Math.ceil(TROOPS[troop].pack * 0.6)), perSecond: 0, max: Math.max(1, Math.ceil(TROOPS[troop].pack * 0.6)) }), weight: troop ? 1.8 : 0 },
+        { make: () => createGate({ kind: 'mul', start: Math.min(mulCap(squad), 1.2), perSecond: 0, max: Math.min(mulCap(squad), 1.2) }), weight: 0.8 },
+      ]).make();
+      items.push({ gate: finish, gold: true });
+    } else {
+      items.push({ gate: createGate({ kind: 'add', start, perSecond, max }), gold: false });
+    }
+  }
+  return items;
 }

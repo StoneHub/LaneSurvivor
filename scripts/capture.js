@@ -26,6 +26,13 @@ const SHOTS = [
       && w.gates.some((r) => r.z < 640 && r.z > 600) && w.enemies.filter((e) => e.z < 1250 && e.z > 600).length >= 16,
   },
   {
+    name: 'gauntlet', seed: 4, settle: 250,
+    until: (w) => w.wave >= 3
+      && w.sideGates.filter((sg) => !sg.done && sg.style === 'chain' && sg.z > 240 && sg.z < 1200).length >= 5
+      && w.sideGates.some((sg) => !sg.done && sg.style === 'vault' && sg.armor > 0 && sg.z > 350 && sg.z < 920)
+      && w.enemies.filter((e) => e.z > 280 && e.z < 1250).length >= 14,
+  },
+  {
     name: 'recruit', seed: 8, settle: 350,
     until: (w) => w.wave >= 2 && w.gates.some((r) => r.z < 560 && r.z > 520 && r.pair.every((g) => g.kind === 'recruit')),
   },
@@ -104,6 +111,10 @@ try {
     for (const [name, seed, until, seconds] of [
       // shooting a recruit gate until a mech signs up
       ['recruit', 19, (w) => w.time >= 336.2, 6.5],
+      // side-lane armored vault + conveyor chain flanking a dense center stampede
+      ['gauntlet', 4, (w) => w.wave >= 3
+        && w.sideGates.filter((sg) => !sg.done && sg.style === 'chain' && sg.z > 800).length >= 5
+        && w.sideGates.some((sg) => !sg.done && sg.style === 'vault' && sg.armor > 0 && sg.z > 800), 6.5],
       // the same city on a bad day and on a good one
       ['city-losing', 67, (w) => w.time >= 273.8, 7],
       ['city-winning', 79, (w) => w.time >= 274, 7],

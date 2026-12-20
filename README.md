@@ -34,6 +34,7 @@ Firing is automatic.
 
 - **The squad is your health and your firepower.** Every bite costs soldiers. Zero soldiers ends the run.
 - **Gates come in pairs.** Your shots raise a gate's value, but a gate soaks up fire until it is maxed, so you choose between feeding the gate and thinning the horde behind it.
+- **Side-lane gauntlets and armored vaults** flank incoming enemy corridors: slide out to ride a stacked `+1` conveyor chain or chew through a red HP pedestal for a big powerup while the horde marches closer.
 - **Recruit specialists** at the gates with people standing on them, from level-up cards and from recruit crates. They stand inside the squad and fall last.
 
   | Class | Job | In the band |
