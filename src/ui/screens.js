@@ -1,5 +1,6 @@
 import { runStars } from '../sim/world.js';
 import { UPGRADES } from '../sim/upgrades.js';
+import { TROOP_IDS, troopName } from '../sim/troops.js';
 import { weaponName } from '../sim/weapons.js';
 import { ICONS } from './icons.js';
 import { formatNumber } from './hud.js';
@@ -40,6 +41,7 @@ export function createScreens({ audio, onPick }) {
         b.type = 'button';
         b.dataset.rarity = card.rarity;
         b.dataset.card = card.id;
+        if (card.troop) b.dataset.troop = card.troop;
         const art = node('span', 'art');
         art.innerHTML = ICONS[card.icon]; // constant markup from icons.js
         const body = node('span');
@@ -69,7 +71,9 @@ export function createScreens({ audio, onPick }) {
     pause(w, settings) {
       const gun = node('span', 'gun', `${weaponName(w.player.weapon)}${w.player.weapon.evolved ? '' : ` LV ${w.player.weapon.level}`}`);
       const ups = Object.entries(w.player.upgrades).map(([id, n]) => node('span', '', `${UPGRADES[id].name}${n > 1 ? ` ×${n}` : ''}`));
-      $('build').replaceChildren(gun, ...ups);
+      const { troops } = w.player;
+      const crew = TROOP_IDS.filter((id) => troops[id]).map((id) => node('span', 'crew', `${troops[id]} ${troopName(id, troops[id])}`));
+      $('build').replaceChildren(gun, ...crew, ...ups);
       this.settings(settings);
     },
     settings(settings) {

@@ -1,7 +1,7 @@
 import { ROAD, laneCenter } from './config.js';
 
 // A wave is a list of timed spawns decided up front. Beats are 3.4 s apart:
-// gates on beats 0, 3 and 6, hordes between them, a boss at the end of some.
+// gates on beats 0, 3 and 6 (the middle one recruits specialists), hordes between them, a boss at the end of some.
 export const BEAT = 3.4;
 
 export function bossFor(wave) {
@@ -56,7 +56,7 @@ export function buildWave(wave, rng) {
   const add = (t, spawn) => spawns.push({ t, ...spawn });
   const clampX = (x) => Math.max(-ROAD.half + 18, Math.min(ROAD.half - 18, x));
 
-  for (const beat of [0, 3, 6]) add(beat * BEAT, { kind: 'gates' });
+  for (const beat of [0, 3, 6]) add(beat * BEAT, { kind: 'gates', recruit: beat === 3 });
 
   for (const beat of [1, 2, 4, 5, 7]) {
     const formation = FORMATIONS[rng.pick(Object.keys(FORMATIONS))];

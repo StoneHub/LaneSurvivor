@@ -21,20 +21,27 @@ const SIZES = {
 const SHOTS = [
   { name: 'title', seed: 5, title: true, then: () => window.__lane.world.run.kills >= 6 },
   {
-    name: 'gameplay', seed: 10, settle: 350,
-    until: (w) => w.wave >= 3 && w.gates.some((r) => r.z < 640 && r.z > 600) && w.enemies.filter((e) => e.z < 1250 && e.z > 600).length >= 20,
+    name: 'gameplay', seed: 4, settle: 350,
+    until: (w) => w.wave >= 3 && w.player.squad >= 30 && Object.values(w.player.troops).filter(Boolean).length >= 4
+      && w.gates.some((r) => r.z < 640 && r.z > 600) && w.enemies.filter((e) => e.z < 1250 && e.z > 600).length >= 16,
   },
   {
-    name: 'boss', seed: 5, settle: 350,
+    name: 'recruit', seed: 8, settle: 350,
+    until: (w) => w.wave >= 2 && w.gates.some((r) => r.z < 560 && r.z > 520 && r.pair.every((g) => g.kind === 'recruit')),
+  },
+  { name: 'losing', seed: 11, settle: 500, until: (w) => w.wave >= 3 && w.tide < -0.5 && w.enemies.length > 14 },
+  { name: 'winning', seed: 45, settle: 900, until: (w) => w.wave >= 3 && w.tide > 0.78 && w.enemies.length > 12 },
+  {
+    name: 'boss', seed: 4, settle: 350,
     until: (w) => w.enemies.some((e) => e.type === 'mega' && e.hp < e.maxHp * 0.7) && w.slams.length > 0 && w.slams[0].t > 0.15,
   },
   {
-    name: 'evolved', seed: 34, settle: 350,
-    until: (w) => w.player.weapon.evolved && w.beam && w.enemies.filter((e) => e.z < 1150 && e.z > 250).length > 22,
+    name: 'evolved', seed: 9, settle: 350,
+    until: (w) => w.player.weapon.evolved && w.beam && w.enemies.filter((e) => e.z < 1150 && e.z > 250).length > 20,
   },
-  { name: 'draft', seed: 3, until: (w) => w.time > 45 && w.phase === 'draft' },
-  { name: 'evolution-draft', seed: 20, until: (w) => w.phase === 'draft' && w.draft[0].id === 'evolve' },
-  { name: 'game-over', seed: 11, until: (w) => w.phase === 'over' },
+  { name: 'draft', seed: 18, until: (w) => w.time > 45 && w.phase === 'draft' && w.draft.some((c) => c.troop === 'mech') },
+  { name: 'evolution-draft', seed: 9, until: (w) => w.phase === 'draft' && w.draft[0].id === 'evolve' },
+  { name: 'game-over', seed: 5, until: (w) => w.phase === 'over' },
 ];
 
 const server = await serve();
@@ -90,9 +97,11 @@ try {
   if (!only || only.includes('gif')) {
     const dir = fs.mkdtempSync(path.join(out, '.video-'));
     for (const [name, seed, until, seconds] of [
-      // a red -8 gate is shot up to a blue +15
-      ['gate-flip', 24, (w) => w.time >= 28.7, 7.5],
-      ['boss-kill', 17, (w) => w.time >= 162, 7],
+      // shooting a recruit gate until a mech signs up
+      ['recruit', 19, (w) => w.time >= 336.2, 6.5],
+      // the same city on a bad day and on a good one
+      ['city-losing', 67, (w) => w.time >= 273.8, 7],
+      ['city-winning', 79, (w) => w.time >= 274, 7],
     ]) {
       const { context, page } = await open('mobile', `?seed=${seed}&bot=1`, {
         deviceScaleFactor: 1, recordVideo: { dir, size: SIZES.mobile.viewport },
@@ -102,7 +111,7 @@ try {
       const video = page.video();
       await context.close();
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-sseof', `-${seconds}`, '-i', await video.path(), '-vf',
-        'fps=16,scale=270:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=bayer:bayer_scale=4',
+        'fps=12,scale=270:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=bayer:bayer_scale=4',
         path.join(out, `${name}.gif`)]);
     }
     fs.rmSync(dir, { recursive: true, force: true });

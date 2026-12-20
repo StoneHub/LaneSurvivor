@@ -22,7 +22,7 @@ export function createGame(params) {
   const save = loadSave(undefined, matchMedia('(prefers-reduced-motion: reduce)').matches);
   const canvas = $('game');
   const renderer = createRenderer(canvas);
-  const audio = createAudio({ muted: !save.settings.sound });
+  const audio = createAudio({ muted: !save.settings.sound, music: save.settings.music });
   const input = createInput(canvas, { dragToWorld: (px) => renderer.view.dragToWorld(px) });
   const hud = createHud();
   const screens = createScreens({ audio, onPick: pick });
@@ -54,6 +54,7 @@ export function createGame(params) {
     renderer.opts.shake = save.settings.shake ? 1 : 0;
     renderer.opts.numbers = save.settings.numbers;
     audio.setMuted(!save.settings.sound);
+    audio.setMusicOn(save.settings.music);
     screens.settings(save.settings);
   }
   function toggle(key) {
@@ -109,7 +110,7 @@ export function createGame(params) {
   // ------------------------------------------------------------- run end
 
   function endRun() {
-    audio.setMusic(false);
+    audio.setMusic(true, 2.6); // the band strikes up again once the sad trombone is done
     // Saved at once, so closing the tab on the summary cannot lose a record.
     recordRun(save, { score: world.score, wave: world.wave });
     writeSave(save);
@@ -216,7 +217,8 @@ export function createGame(params) {
     advance(dt);
     renderer.draw(world, mode === 'pause' || mode === 'draft' || mode === 'ad' ? 0 : dt);
     if (mode !== 'title') hud.update(world, dt);
-    if (mode === 'play' || mode === 'draft') audio.tick();
+    if (mode !== 'title') audio.tick(world, mode !== 'play');
+    renderer.opts.beat = audio.beat();
     if (autopilot && mode === 'draft') pick(botPick(world));
     govern(ms);
     requestAnimationFrame(frame);
@@ -288,7 +290,7 @@ export function createGame(params) {
         world.events.length = 0;
       }
       clearTimeout(pending);
-      renderer.reset();
+      renderer.reset(world.tide);
       hud.reset();
       return until(world);
     },

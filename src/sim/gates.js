@@ -1,5 +1,6 @@
 import { PLAYER, clamp } from './config.js';
 import { WEAPONS, MAX_WEAPON_LEVEL } from './weapons.js';
+import { TROOPS, noTroops, pickTroop, troopName } from './troops.js';
 
 // A gate holds a value that rises while you shoot it. `charge` is measured in
 // seconds of focused fire, not damage, so a gate takes the same effort at wave 1
@@ -8,6 +9,7 @@ import { WEAPONS, MAX_WEAPON_LEVEL } from './weapons.js';
 //   add     "+5 SQUAD"        whole units, red below zero
 //   mul     "×2 SQUAD"        tenths, red below ×1
 //   rate    "×2 FIRE RATE"    tenths, timed buff, red below ×1
+//   recruit "+2 SNIPERS"      specialists, red at zero
 //   weapon  "SPREAD SHOT"     locked (red) until charge reaches `lock`
 
 export const RATE_BUFF_SECONDS = 9;
@@ -21,14 +23,14 @@ const tenths = (v) => Math.round(v * 10) / 10;
 export function gateValue(gate) {
   if (gate.kind === 'weapon') return gate.charge >= gate.lock ? 1 : 0;
   const raw = gate.start + gate.charge * gate.perSecond;
-  return gate.kind === 'add'
+  return gate.kind === 'add' || gate.kind === 'recruit'
     ? Math.min(gate.max, Math.floor(raw + 1e-9))
     : Math.min(gate.max, Math.floor(raw * 10 + 1e-6) / 10);
 }
 
 export function isBlue(gate) {
   const v = gateValue(gate);
-  if (gate.kind === 'add') return v > 0;
+  if (gate.kind === 'add' || gate.kind === 'recruit') return v > 0;
   if (gate.kind === 'weapon') return v === 1;
   return v >= 1;
 }
@@ -53,6 +55,7 @@ export function chargeGate(gate, seconds) {
 export function gateLabel(gate) {
   const v = gateValue(gate);
   if (gate.kind === 'add') return { big: v > 0 ? `+${v}` : `${v}`, small: 'SQUAD' };
+  if (gate.kind === 'recruit') return { big: v > 0 ? `+${v}` : '0', small: troopName(gate.troop, gate.max) };
   if (gate.kind === 'mul') return { big: `×${v}`, small: 'SQUAD' };
   if (gate.kind === 'rate') return { big: `×${v}`, small: 'FIRE RATE' };
   const left = Math.max(0, Math.ceil((gate.lock - gate.charge) * 10));
@@ -82,7 +85,8 @@ const mulCap = (squad) => (squad < 50 ? 2 : squad < 150 ? 1.6 : 1.3);
 
 // Two gates side by side. One side is always worth having without any shooting,
 // the other is a gamble: worse now, better if you spend your fire on it.
-export function rollGatePair(rng, { wave, weapon, squad = 10 }) {
+// `recruit` rows always offer specialists, sometimes two kinds to choose from.
+export function rollGatePair(rng, { wave, weapon, squad = 10, troops = noTroops(), recruit = false }) {
   const base = 4 + Math.floor(wave * 0.6);
   const safe = () =>
     createGate({ kind: 'add', start: rng.int(1, 2 + Math.floor(wave / 2)), perSecond: base * 0.7, max: base * 2 });
@@ -98,6 +102,15 @@ export function rollGatePair(rng, { wave, weapon, squad = 10 }) {
       weapon: rng.pick(Object.keys(WEAPONS).filter((id) => id !== 'blaster' || weapon.id === 'blaster')),
       lock: 2.2,
     });
+
+  const enlist = (troop) =>
+    createGate({ kind: 'recruit', troop, start: 0, perSecond: TROOPS[troop].pack / 2.2, max: TROOPS[troop].pack });
+  const first = recruit ? pickTroop(rng, troops) : null;
+  if (first) {
+    const second = rng.chance(0.4) ? pickTroop(rng, troops, first) : null;
+    const pair = [enlist(first), second ? enlist(second) : safe()];
+    return rng.chance(0.5) ? pair : pair.reverse();
+  }
 
   const gamble = rng.weighted([
     { make: trap, weight: 4 },

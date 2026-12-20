@@ -4,3 +4,4 @@ dist/
 .gemini/
 gemini-artifacts/
 gha-creds-*.json
+soundtrack.wav

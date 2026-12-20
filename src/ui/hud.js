@@ -1,6 +1,8 @@
 import { COMBO, comboMultiplier, comboTier } from '../sim/config.js';
 import { weaponName, MAX_WEAPON_LEVEL } from '../sim/weapons.js';
 import { findBoss } from '../sim/world.js';
+import { TROOPS, TROOP_IDS, troopName } from '../sim/troops.js';
+import { ICONS } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 export const formatNumber = (n) => Math.floor(n).toLocaleString('en-US');
@@ -8,7 +10,7 @@ const BOSS_NAMES = { mini: 'BIG BLOB', mega: 'MEGA BLOB' };
 
 export function createHud() {
   const el = Object.fromEntries(
-    ['xpFill', 'level', 'wave', 'score', 'boss', 'bossName', 'bossFill', 'bossLag', 'combo', 'comboCount', 'comboMult', 'comboTime', 'banner', 'weapon', 'buff'].map((id) => [id, $(id)]),
+    ['xpFill', 'level', 'wave', 'score', 'boss', 'bossName', 'bossFill', 'bossLag', 'combo', 'comboCount', 'comboMult', 'comboTime', 'banner', 'weapon', 'buff', 'roster'].map((id) => [id, $(id)]),
   );
   // Only touch the DOM when a value changed. Layout work is the enemy of 60 FPS.
   let cache = {};
@@ -18,6 +20,7 @@ export function createHud() {
     write(value);
   };
   let shownScore = 0;
+  let met = new Set(); // classes already explained this run
 
   function banner(textContent, cls = '') {
     // Combo shouts never talk over a wave or boss banner.
@@ -34,6 +37,7 @@ export function createHud() {
     reset() {
       cache = {};
       shownScore = 0;
+      met = new Set();
       el.banner.replaceChildren();
     },
     update(w, dt) {
@@ -74,6 +78,16 @@ export function createHud() {
           el.weapon.append(pips);
         }
       });
+      put('roster', TROOP_IDS.map((id) => p.troops[id]).join(), () => {
+        el.roster.replaceChildren(...TROOP_IDS.filter((id) => p.troops[id]).map((id) => {
+          const chip = document.createElement('span');
+          chip.dataset.troop = id;
+          chip.setAttribute('aria-label', `${p.troops[id]} ${troopName(id, p.troops[id])}`);
+          chip.innerHTML = ICONS[id]; // constant markup from icons.js
+          chip.append(String(p.troops[id]));
+          return chip;
+        }));
+      });
       put('buff', p.rateT > 0 && p.rateMul !== 1 ? `×${p.rateMul} FIRE RATE ${Math.ceil(p.rateT)}s` : '', (v) => {
         el.buff.hidden = !v;
         el.buff.textContent = v;
@@ -86,7 +100,10 @@ export function createHud() {
       else if (e.type === 'bossDie') banner('BOSS POPPED!', 'gold');
       else if (e.type === 'comboTier') banner(COMBO.tiers[e.tier].name, 'small gold');
       else if (e.type === 'evolve') banner('EVOLVED!', 'gold');
-      else if (e.type === 'revive') banner('BACK FOR MORE!', 'small blue');
+      else if (e.type === 'recruit' && !met.has(e.troop)) {
+        met.add(e.troop);
+        banner(TROOPS[e.troop].text.toUpperCase(), 'small blue tip');
+      } else if (e.type === 'revive') banner('BACK FOR MORE!', 'small blue');
     },
   };
 }

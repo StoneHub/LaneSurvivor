@@ -11,7 +11,7 @@ export function createView(width, height) {
   // in the middle and let the scenery fill the sides.
   const field = Math.min(width, height * 0.6);
   const cx = width / 2;
-  const horizon = height * 0.2;
+  const horizon = height * 0.25; // room for the city battle
   const vanish = height * 0.07;
   const ground = height * 0.8;
   const unit = (field * 0.45) / ROAD.half;

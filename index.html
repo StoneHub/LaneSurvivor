@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#070314" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Shoot the red gates until they turn blue. Grow the squad. Pop the blobs." />
+  <meta name="description" content="Shoot the red gates until they turn blue. Recruit a squad. Pop the blobs. Save the city." />
   <title>Lane Survivor</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -29,6 +29,7 @@
     <div class="boss" id="boss" hidden><span id="bossName"></span><div class="boss-bar"><i id="bossLag"></i><b id="bossFill"></b></div></div>
     <div class="combo" id="combo" hidden><span id="comboCount"></span><small id="comboMult"></small><i><b id="comboTime"></b></i></div>
     <div class="banner" id="banner" aria-live="polite"></div>
+    <div class="roster" id="roster"></div>
     <div class="chips"><span class="chip" id="weapon"></span><span class="chip buff" id="buff" hidden></span></div>
   </div>
 
@@ -57,6 +58,7 @@
       <div id="build" class="build"></div>
       <div class="toggles">
         <button type="button" class="toggle" data-setting="sound" role="switch">Sound</button>
+        <button type="button" class="toggle" data-setting="music" role="switch">Music</button>
         <button type="button" class="toggle" data-setting="shake" role="switch">Screen shake</button>
         <button type="button" class="toggle" data-setting="numbers" role="switch">Damage numbers</button>
       </div>
