@@ -103,7 +103,7 @@ export function createHud() {
       else if (e.type === 'recruit' && !met.has(e.troop)) {
         met.add(e.troop);
         banner(TROOPS[e.troop].text.toUpperCase(), 'small blue tip');
-      } else if (e.type === 'revive') banner('BACK FOR MORE!', 'small blue');
+      } else if (e.type === 'revive') banner('SPONSORED BY NOBODY!', 'small blue');
     },
   };
 }

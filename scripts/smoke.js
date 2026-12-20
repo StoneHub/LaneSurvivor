@@ -141,7 +141,11 @@ async function phone() {
   assert.ok(retry.y + retry.height < 844, 'retry is on screen without scrolling');
   await page.locator('#reviveBtn').tap({ force: true });
   await mode(page, 'ad');
-  await mode(page, 'play');
+  assert.ok(await page.locator('#adHead').textContent() && await page.locator('#adCopy').textContent(), 'the ad says something');
+  await page.locator('#adClose').tap();
+  assert.equal(await page.locator('#adTag').textContent(), 'NICE TRY');
+  assert.equal(await page.evaluate(() => window.__lane.mode), 'ad', 'the close button closes nothing');
+  await mode(page, 'play'); // and the ad still ends by itself
   assert.ok(await page.evaluate(() => window.__lane.world.player.squad) >= 15);
   await wipe(page);
   await page.evaluate(() => { window.__lane.world.player.invuln = 0; });

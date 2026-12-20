@@ -42,6 +42,7 @@ const SHOTS = [
   { name: 'draft', seed: 18, until: (w) => w.time > 45 && w.phase === 'draft' && w.draft.some((c) => c.troop === 'mech') },
   { name: 'evolution-draft', seed: 9, until: (w) => w.phase === 'draft' && w.draft[0].id === 'evolve' },
   { name: 'game-over', seed: 5, until: (w) => w.phase === 'over' },
+  { name: 'ad', seed: 5, until: (w) => w.phase === 'over' },
 ];
 
 const server = await serve();
@@ -74,10 +75,14 @@ async function shoot(size, shot) {
     await page.waitForFunction(() => window.__lane.mode === 'draft');
     await page.evaluate(() => Promise.all([...document.querySelectorAll('.card')].map((c) => c.getAnimations()[0]?.finished)));
   }
-  if (shot.name === 'game-over') {
+  if (shot.name === 'game-over' || shot.name === 'ad') {
     await page.evaluate(() => { window.__lane.world.events.push({ type: 'over' }); });
     await page.locator('#newBest').waitFor(); // last thing the summary reveals
     await page.evaluate(() => Promise.all(document.querySelector('#newBest').getAnimations().map((a) => a.finished)));
+  }
+  if (shot.name === 'ad') {
+    await page.evaluate(() => document.getElementById('reviveBtn').click());
+    await page.evaluate(() => Promise.all(document.querySelector('#ad .shout').getAnimations().map((a) => a.finished)));
   }
   if (shot.then) await page.waitForFunction(shot.then, null, { timeout: 60000 });
   if (shot.settle) await page.waitForTimeout(shot.settle);

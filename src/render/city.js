@@ -13,11 +13,11 @@ import { bakeCity } from './city-sprites.js';
 
 const TAU = Math.PI * 2;
 const LINES = [
-  [-0.6, ["IT'S SO OVER", 'SEND HELP', 'MOON STILL FREE?']],
-  [-0.2, ['THIS IS FINE', 'RENT JUST DROPPED', 'PLEASE STOP EATING US']],
-  [0.2, ['HONK IF HUMAN', 'GATES: RED BAD', 'NICE WEATHER']],
-  [0.5, ["WE'RE SO BACK", 'ROBOT ALMOST DONE', 'BLOBS IN SHAMBLES']],
-  [9, ['HUGE ROBOT. HUGE.', 'FREE PARKING AGAIN', 'GET WRECKED, LIZARD']],
+  [-0.6, ["IT'S SO OVER", 'SEND HELP', 'MOON STILL FREE?', 'SKIP AD IN 5']],
+  [-0.2, ['THIS IS FINE', 'RENT JUST DROPPED', 'PLEASE STOP EATING US', 'NOT ACTUAL GAMEPLAY']],
+  [0.2, ['HONK IF HUMAN', 'GATES: RED BAD', 'NICE WEATHER', 'AS SEEN IN THE ADS', 'YOUR AD HERE']],
+  [0.5, ["WE'RE SO BACK", 'ROBOT ALMOST DONE', 'BLOBS IN SHAMBLES', 'ACTUAL GAMEPLAY']],
+  [9, ['HUGE ROBOT. HUGE.', 'FREE PARKING AGAIN', 'GET WRECKED, LIZARD', 'LVL 99 ROBOT']],
 ];
 
 // Each act appears past `on` and leaves past `off`, so it never flickers.
@@ -71,7 +71,7 @@ export function createCity() {
     for (const lot of lots) lot.down = tide < lot.breaks ? 1 : 0;
     puffs.length = bolts.length = targets.length = 0;
     eat = fight = cheer = 0;
-    sign = { text: '', x: 20, band: -1, n: Math.floor(Math.random() * 3) };
+    sign = { text: '', x: 20, band: -1, n: Math.floor(Math.random() * 60) };
   }
   reset();
 
@@ -198,7 +198,7 @@ export function createCity() {
     if (sign.band < 0 || Math.abs(sign.band - band) > 1) {
       // Big news travels fast: the slogan can change even mid-flight.
       sign.band = band;
-      sign.text = LINES[band][1][sign.n++ % 3];
+      sign.text = LINES[band][1][sign.n++ % LINES[band][1].length];
     }
     sign.x += (12 * k + view.width * 0.022) * dt;
     if (sign.x > view.width + 90 * k || sign.x < -90 * k) {

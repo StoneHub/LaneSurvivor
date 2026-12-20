@@ -1,6 +1,6 @@
 # Lane Survivor
 
-The game from those mobile ads, except it exists. Slide your squad between lanes, shoot the **red** gates until they turn **blue**, and walk a small army into a wall of angry blobs.
+The game you see in the ads, except it's real and it's balanced. Nobody asked for the sax player. Slide your squad between lanes, shoot the **red** gates until they turn **blue**, and walk a small army into a wall of angry blobs.
 
 **[Play it at lane-survivor.web.app](https://lane-survivor.web.app)**
 

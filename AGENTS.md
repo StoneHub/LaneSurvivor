@@ -13,5 +13,6 @@ Read `README.md` for the layout and commands.
 - Troop classes: change head count only through `setSquad` and `enlist`, so there are never more specialists than people. After tuning one, check that picking classes is about as good as picking upgrades.
 - The squad is the band: each class owns one instrument, and the opening stays sparse so a recruit is heard at once. Do not give a class's part to anyone else.
 - After touching `src/audio/`, run `npm run soundtrack`. Keep peaks below −1 dB, and keep the 400–1500 Hz band within about 6 dB of the bass, or phones will play only drums.
+- The game knows it is the one from the ads: real and balanced, and it makes fun of itself. Joke text never replaces a tip that helps the player.
 - After a visual change, run `npm run capture` and look at the pictures.
 - A push to `main` deploys to production.
