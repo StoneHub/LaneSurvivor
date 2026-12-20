@@ -1,5 +1,6 @@
 // Measures frame pacing under a fixed worst-case load: 110+ enemies on the road,
-// an evolved gun, drones and a full squad.   npm run perf
+// an evolved gun, drones, a full squad with every class, and a city battle that
+// swings from the worst scene to the busiest halfway.   npm run perf
 // Run it with nothing else busy; sizes are measured one after another.
 import { chromium } from 'playwright';
 import { serve } from './serve.js';
@@ -38,6 +39,8 @@ try {
         world.player.squad = 200;
         world.player.weapon = { id: 'blaster', level: 4, evolved: true };
         world.stats.drones = 3;
+        Object.assign(world.player.troops, { guard: 12, medic: 6, sniper: 8, grenadier: 8, sax: 4, mech: 2 });
+        world.tide = gaps.length < (frames + warmup) / 2 ? -0.95 : 0.95;
         world.xp = 0;
         for (let i = world.enemies.length; i < 110; i++) {
           spawnEnemy(world, ['grunt', 'runner', 'splitter'][i % 3], Math.random() * 340 - 170, 500 + Math.random() * 900);

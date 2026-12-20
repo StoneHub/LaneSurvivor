@@ -1,10 +1,12 @@
 import { ROAD, ENEMIES, squadRadius } from '../sim/config.js';
 import { gateLabel, gateValue, isBlue, isMaxed } from '../sim/gates.js';
-import { dronePosition } from '../sim/world.js';
+import { dronePosition, mechPosition } from '../sim/world.js';
+import { TROOP_IDS, troopName } from '../sim/troops.js';
 import { createView } from './view.js';
 import { bakeSprites } from './sprites.js';
 import { createText, shortNumber } from './text.js';
 import { createBackground } from './background.js';
+import { createCity } from './city.js';
 import { createParticles } from './particles.js';
 import { C, themeFor } from './palette.js';
 
@@ -21,6 +23,7 @@ const SPLAT = {
 const BULLET = {
   blaster: { outer: 'rgba(25,227,255,0.38)', core: '#e9fdff', w: 10, len: 105 },
   spread: { outer: 'rgba(61,255,143,0.38)', core: '#eafff2', w: 10, len: 80 },
+  mech: { outer: 'rgba(255,210,63,0.5)', core: '#fff6c9', w: 8, len: 62 },
   drone: { outer: 'rgba(255,210,63,0.45)', core: '#fffbe0', w: 6, len: 50 },
   evolved: { outer: 'rgba(255,170,40,0.5)', core: '#fff7d6', w: 11, len: 96 },
 };
@@ -29,6 +32,7 @@ export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const text = createText();
   const background = createBackground();
+  const city = createCity();
   const particles = createParticles();
   let view = null;
   let sprites = null;
@@ -37,8 +41,9 @@ export function createRenderer(canvas) {
   let quality = 1;
   let time = 0;
 
-  const opts = { shake: 1, numbers: true };
-  const fx = { trauma: 0, zoom: 0, flash: 0, flashColor: '#ffffff', hurt: 0, squadPop: 0, muzzle: 0, slamGlow: [] };
+  const opts = { shake: 1, numbers: true, beat: null };
+  const fx = { trauma: 0, zoom: 0, flash: 0, flashColor: '#ffffff', hurt: 0, squadPop: 0, muzzle: 0, slamGlow: [], block: 0 };
+  const snipes = [];
   const numbers = [];
   const floats = [];
   const pops = [];
@@ -56,6 +61,7 @@ export function createRenderer(canvas) {
     canvas.height = Math.round(H * dpr);
     view = createView(W, H);
     sprites = bakeSprites(view.unit * dpr * 1.2, ENEMIES);
+    city.resize(view, dpr);
     text.bakeGlyphs();
     vignette = document.createElement('canvas');
     vignette.width = 96;
@@ -74,6 +80,10 @@ export function createRenderer(canvas) {
 
   function float(str, x, y, size, color, life = 0.9) {
     if (floats.length > 14) floats.shift();
+    // Keep it on screen, and above whatever was said a moment ago.
+    const half = Math.min(view.field * 0.45, str.length * size * 0.29);
+    x = Math.max(half, Math.min(view.width - half, x));
+    for (const f of floats) if (f.max - f.life < 0.3 && Math.abs(f.y - y) < size * 0.8 && Math.abs(f.x - x) < half) y = f.y - size * 0.95;
     floats.push({ str, x, y, size, color, life, max: life });
   }
 
@@ -101,6 +111,7 @@ export function createRenderer(canvas) {
     const px = (x, z) => view.x(x, z);
     const py = (z) => view.y(z);
     const u = view.unit;
+    city.handle(e, view);
     switch (e.type) {
       case 'shoot':
         fx.muzzle = 0.05;
@@ -155,6 +166,7 @@ export function createRenderer(canvas) {
         particles.burst(x, y - 40 * u, 34, { speed: 620, life: 0.6, size: 14, colors });
         particles.burst(x, y - 40 * u, 16, { speed: 560, life: 0.7, size: 11, colors, kind: 'chunk', gravity: 900 });
         particles.ring(px(w.player.x, 0), y, 150 * u, colors[0], 0.5);
+        if (e.kind === 'recruit' && e.blue) { flash(C.blue, 0.22); fx.squadPop = 1; break; } // the recruit event says who joined
         const label = e.kind === 'weapon' ? (e.blue ? `${e.label.big}!` : 'STILL LOCKED!') : e.label.big;
         float(label, px(w.player.x, 0), y - 130 * u, 46 * u + 12, e.blue ? '#8fe6ff' : '#ff8a9a', 1.1);
         flash(e.blue ? C.blue : C.red, 0.22);
@@ -200,6 +212,24 @@ export function createRenderer(canvas) {
         flash('#ffffff', 0.85);
         shake(0.9);
         particles.ring(view.cx, py(300), view.field * 0.9, 'orange', 0.8);
+        break;
+      case 'recruit': {
+        const x = px(w.player.x, 0);
+        float(`+${e.n} ${troopName(e.troop, e.n)}!`, x, py(0) - 138 * u, 40 * u + 11, '#8fe6ff', 1.25);
+        particles.burst(x, py(0) - 20 * u, 26, { speed: 460, life: 0.6, size: 13, colors: ['cyan', 'white', 'gold'], angle: -Math.PI / 2, arc: 2.4 });
+        particles.ring(x, py(0), 120 * u, 'cyan', 0.45);
+        fx.squadPop = 1;
+        break;
+      }
+      case 'block':
+        fx.block = 1;
+        particles.burst(px(e.x, 0), py(0) - 40 * u, 8, { speed: 360, life: 0.3, size: 7, colors: ['cyan', 'white'], kind: 'spark', angle: -Math.PI / 2, arc: 2.6 });
+        break;
+      case 'snipe':
+        if (snipes.length < 8) snipes.push({ x0: px(w.player.x, 0), x1: px(e.x, e.z), y1: py(e.z) - e.r * view.scale(e.z) * u, life: 0.16 });
+        break;
+      case 'regen':
+        particles.burst(px(w.player.x, 0), py(0) - 20 * u, 5, { speed: 130, life: 0.6, size: 10, colors: 'green', angle: -Math.PI / 2, arc: 1 });
         break;
       case 'shieldPop':
         particles.ring(px(e.x, 0), py(0) - 14 * u, 110 * u, 'cyan', 0.45);
@@ -334,6 +364,17 @@ export function createRenderer(canvas) {
 
       const label = gateLabel(gate);
       const mid = (x0 + x1) / 2;
+      // the recruits wait on top of their gate
+      if (gate.kind === 'recruit') {
+        const mech = gate.troop === 'mech';
+        for (let i = 0; i < gate.max; i++) {
+          const ready = i < gateValue(gate);
+          const hop = ready ? Math.abs(Math.sin(time * 9 + i)) * 7 * s : 0;
+          ctx.globalAlpha = fade * (ready ? 1 : 0.55);
+          sprite(sprites.soldier[gate.troop], mid + (i - (gate.max - 1) / 2) * 34 * s, y - h - hop, s * (mech ? 0.85 : 1.15));
+        }
+        ctx.globalAlpha = fade;
+      }
       const isGun = gate.kind === 'weapon';
       text.draw(ctx, label.big, mid, y - h * (isGun ? 0.64 : 0.62), (isGun ? 38 : 50) * s * (1 + pulse * 0.22), '#ffffff', w * 0.9);
       text.draw(ctx, maxed && !isGun ? `${label.small} MAX` : label.small, mid, y - h * 0.27, 21 * s, maxed ? C.gold : '#ffffff', w * 0.88);
@@ -520,10 +561,62 @@ export function createRenderer(canvas) {
     if (Math.random() < 0.8) particles.burst(view.x(b.x, b.z), lift(b.z), 2, { speed: 260, life: 0.3, size: 6, colors: b.evolved ? ['pink', 'gold', 'green'] : ['cyan', 'white'], kind: 'spark' });
   }
 
+  // Which of the drawn soldiers are specialists: guards in the front row, the
+  // rest spread evenly through the blob. Worked out again only when it changes.
+  let cast = { key: '', roles: [] };
+  function castSquad(n, p) {
+    const key = `${n}|${TROOP_IDS.map((id) => p.troops[id]).join()}`;
+    if (cast.key === key) return cast.roles;
+    const roles = Array(n).fill(null);
+    const front = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.sin(b * GOLDEN) * Math.sqrt(b) - Math.sin(a * GOLDEN) * Math.sqrt(a));
+    for (const i of front.slice(0, p.troops.guard)) roles[i] = 'guard';
+    const rest = ['sniper', 'grenadier', 'medic', 'sax'].flatMap((id) => Array(p.troops[id]).fill(id));
+    const free = front.filter((i) => !roles[i]);
+    rest.forEach((id, j) => { if (free.length) roles[free[Math.floor(((j + 0.5) * free.length) / rest.length)]] = id; });
+    cast = { key, roles };
+    return roles;
+  }
+
+  function drawLobs(w) {
+    for (const g of w.lobs) {
+      const f = g.t / g.dur;
+      const z = 20 + (g.z1 - 20) * f;
+      const x = g.x0 + (g.x1 - g.x0) * f;
+      const s = view.scale(z) * view.unit;
+      const gx = view.x(x, z);
+      shadow(gx, view.y(z), 9 * s);
+      ctx.save();
+      ctx.translate(gx, view.y(z) - (30 + Math.sin(f * Math.PI) * 190) * s);
+      ctx.rotate(f * 12);
+      sprite(sprites.grenade, 0, 10 * s, s * 1.5);
+      ctx.restore();
+    }
+  }
+  function drawSnipes() {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const n of snipes) {
+      const y0 = view.y(0) - 60 * view.unit;
+      for (const [w, color] of [[7, 'rgba(61,255,143,0.5)'], [2.4, '#ffffff']]) {
+        ctx.globalAlpha = Math.max(0, n.life / 0.16);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w * view.unit;
+        ctx.beginPath();
+        ctx.moveTo(n.x0, y0);
+        ctx.lineTo(n.x1, n.y1);
+        ctx.stroke();
+      }
+      const g = 60 * view.unit;
+      ctx.drawImage(sprites.glow.green, n.x1 - g / 2, n.y1 - g / 2, g, g);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   function drawSquad(w, dt) {
     const p = w.player;
     if (p.squad <= 0) return;
-    const n = Math.min(MAX_SOLDIERS, p.squad);
+    const n = Math.min(MAX_SOLDIERS, p.squad - p.troops.mech);
     const gold = Math.min(n, Math.floor(Math.max(0, p.squad - MAX_SOLDIERS) / 8));
     const u = view.unit;
     const reach = squadRadius(p.squad);
@@ -537,6 +630,7 @@ export function createRenderer(canvas) {
     ctx.globalCompositeOperation = 'source-over';
 
     const list = [];
+    const roles = castSquad(n, p);
     for (let i = 0; i < n; i++) {
       const r = n === 1 ? 0 : 8.4 * Math.sqrt(i + 0.35);
       const a = i * GOLDEN;
@@ -545,23 +639,36 @@ export function createRenderer(canvas) {
       // outer soldiers trail a little, so the blob sloshes when it turns
       unit.x += (want - unit.x) * Math.min(1, dt * (30 - i * 0.2));
       if (Math.abs(unit.x - want) > 130) unit.x = want;
-      list.push({ i, x: unit.x, z: Math.sin(a) * r * 1.3, seed: unit.seed });
+      list.push({ i, x: unit.x, z: Math.sin(a) * r * 1.3, seed: unit.seed, look: roles[i] ?? (i < gold ? 'gold' : 'cyan') });
     }
+    for (let i = 0; i < p.troops.mech; i++) list.push({ i, x: mechPosition(i, p), z: 62, seed: i * 1.5, look: 'mech' });
     list.sort((a, b) => b.z - a.z);
     const blink = p.invuln > 0.1 && Math.sin(time * 40) > 0;
     const lean = Math.max(-0.28, Math.min(0.28, p.vx * 0.0005));
+    const beat = opts.beat ?? time * 2;
     for (const m of list) {
       const s = view.scale(m.z) * u;
       const x = view.x(m.x, m.z);
       const y = view.y(m.z);
-      shadow(x, y, 10 * s);
-      const hop = Math.abs(Math.sin(time * 11 + m.seed)) * 4 * s;
-      const pop = 1 + fx.squadPop * 0.25;
+      const isMech = m.look === 'mech';
+      shadow(x, y, (isMech ? 26 : 10) * s);
+      const hop = Math.abs(Math.sin(time * (isMech ? 6 : 11) + m.seed)) * (isMech ? 3 : 4) * s;
+      const pop = 1 + fx.squadPop * (isMech ? 0.12 : 0.25);
       ctx.save();
       ctx.translate(x, y - hop);
-      ctx.rotate(lean);
-      sprite(blink ? sprites.soldier.white : m.i < gold ? sprites.soldier.gold : sprites.soldier.cyan, 0, 0, s * pop * 1.15);
+      // the band sways to the music, everyone else leans into the turn
+      ctx.rotate(m.look === 'sax' ? Math.sin(beat * Math.PI) * 0.22 : lean * (isMech ? 0.4 : 1));
+      const look = blink && !isMech ? 'white' : m.look;
+      sprite(sprites.soldier[look], 0, 0, s * pop * (roles[m.i] || isMech ? 1.28 : 1.15));
       ctx.restore();
+      if (m.look === 'sax' && Math.random() < dt * 2.2) float(Math.random() < 0.5 ? '♪' : '♫', x + 14 * s, y - 46 * s, 22 * s, C.gold, 0.8);
+      if (m.look === 'guard' && fx.block > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = fx.block;
+        ctx.drawImage(sprites.glow.cyan, x - 16 * s, y - 48 * s, 60 * s, 60 * s);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
     }
     if (fx.muzzle > 0 && !w.beam && w.phase === 'playing') {
       ctx.globalCompositeOperation = 'lighter';
@@ -616,6 +723,8 @@ export function createRenderer(canvas) {
     fx.hurt = Math.max(0, fx.hurt - dt * 1.5);
     fx.squadPop = Math.max(0, fx.squadPop - dt * 4);
     fx.muzzle -= dt;
+    fx.block = Math.max(0, fx.block - dt * 4);
+    for (const n of snipes) n.life -= dt;
     for (const g of fx.slamGlow) g.life -= dt;
     fx.slamGlow = fx.slamGlow.filter((g) => g.life > 0);
     for (const [key, v] of gatePulse) v - dt * 6 <= 0 ? gatePulse.delete(key) : gatePulse.set(key, v - dt * 6);
@@ -624,6 +733,7 @@ export function createRenderer(canvas) {
     for (const p of pops) p.life -= dt;
     for (const r of ragdolls) { r.life -= dt; r.vy += 1500 * dt; r.x += r.vx * dt; r.y += r.vy * dt; r.a += r.spin * dt; }
     const prune = (list, dead) => { for (let i = list.length - 1; i >= 0; i--) if (dead(list[i])) list.splice(i, 1); };
+    prune(snipes, (n) => n.life <= 0);
     prune(numbers, (n) => n.age > 0.6);
     prune(floats, (f) => f.life <= 0);
     prune(pops, (p) => p.life <= 0);
@@ -642,6 +752,7 @@ export function createRenderer(canvas) {
     ctx.translate(-view.cx + pan + Math.sin(time * 71) * amp, -view.height * 0.6 + Math.cos(time * 59) * amp);
 
     background.draw(ctx, view, dpr, w.wave, w.distance);
+    city.draw(ctx, view, dpr, w, dt, { sprites, text, beat: opts.beat ?? time * 2 });
     drawSlams(w);
 
     const scene = [];
@@ -661,7 +772,9 @@ export function createRenderer(canvas) {
     }
     drawBeam(w);
     drawBullets(w);
+    drawLobs(w);
     drawSquad(w, dt);
+    drawSnipes();
     for (const [z, fn, item] of scene) if (z <= 0) fn(item);
 
     for (const r of ragdolls) {
@@ -709,7 +822,9 @@ export function createRenderer(canvas) {
     get quality() { return quality; },
     get particleCount() { return particles.live; },
     theme: (wave) => themeFor(wave),
-    reset() {
+    reset(tide) {
+      city.reset(tide);
+      snipes.length = 0;
       numbers.length = floats.length = pops.length = ragdolls.length = 0;
       gatePulse.clear();
       particles.clear();

@@ -1,5 +1,5 @@
 const KEY = 'lane-survivor:v1';
-const defaults = (calm) => ({ best: 0, bestWave: 0, settings: { sound: true, shake: !calm, numbers: true } });
+const defaults = (calm) => ({ best: 0, bestWave: 0, settings: { sound: true, music: true, shake: !calm, numbers: true } });
 
 // Private browsing can make localStorage throw, so every access is guarded.
 // `calm` is the system's reduced-motion setting; a saved choice still wins.

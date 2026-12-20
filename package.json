@@ -11,6 +11,7 @@
     "balance": "node scripts/balance.js",
     "smoke": "node scripts/smoke.js",
     "perf": "node scripts/perf.js",
+    "soundtrack": "node scripts/soundtrack.js",
     "capture": "node scripts/capture.js"
   },
   "devDependencies": {

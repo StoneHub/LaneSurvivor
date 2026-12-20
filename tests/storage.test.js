@@ -13,7 +13,7 @@ test('a save survives a round trip', () => {
   recordRun(save, { score: 500, wave: 4 });
   save.settings.sound = false;
   writeSave(save, store);
-  assert.deepEqual(loadSave(store), { best: 500, bestWave: 4, settings: { sound: false, shake: true, numbers: true } });
+  assert.deepEqual(loadSave(store), { best: 500, bestWave: 4, settings: { sound: false, music: true, shake: true, numbers: true } });
 });
 
 test('a worse run never lowers a record', () => {
@@ -33,7 +33,7 @@ test('corrupt, hostile or missing storage falls back to defaults', () => {
   for (const store of [memory('{nope'), memory('null'), memory('{"best":"x","settings":{"sound":"yes"}}'), broken, null]) {
     const save = loadSave(store);
     assert.equal(save.best, 0);
-    assert.deepEqual(save.settings, { sound: true, shake: true, numbers: true });
+    assert.deepEqual(save.settings, { sound: true, music: true, shake: true, numbers: true });
     assert.doesNotThrow(() => writeSave(save, store));
   }
 });

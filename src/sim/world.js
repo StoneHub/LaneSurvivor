@@ -10,6 +10,8 @@ import {
   squadAfterGate, weaponAfterGate, RATE_BUFF_SECONDS,
 } from './gates.js';
 import { deriveStats, draftCards, recruitsFor } from './upgrades.js';
+import { TROOPS, noTroops, setSquad, enlist, pickTroop, troopStats } from './troops.js';
+import { painFrom, stepTide } from './tide.js';
 
 // The whole game as plain data plus stepWorld(). No DOM, no clock, no
 // Math.random. The renderer reads this state; w.events tells it what to celebrate.
@@ -32,6 +34,9 @@ export function createWorld({ seed = 1, wave = 1 } = {}) {
       squad: PLAYER.startSquad,
       weapon: { id: 'blaster', level: 1, evolved: false },
       upgrades: {},
+      troops: noTroops(),
+      block: 0, // bites the guards can still soak up
+      troopT: { sniper: 0.6, grenadier: 1, mech: 0, medic: 0 },
       fireT: 0.4, droneT: 0, regenT: 0, shieldT: 0, shield: 0,
       invuln: 0, rateMul: 1, rateT: 0,
     },
@@ -41,7 +46,8 @@ export function createWorld({ seed = 1, wave = 1 } = {}) {
     score: 0, combo: 0, comboT: 0,
     revives: 1,
     cause: '', // what finished the squad off
-    enemies: [], bullets: [], gates: [], gems: [], pickups: [], orbs: [], slams: [],
+    enemies: [], bullets: [], gates: [], gems: [], pickups: [], orbs: [], slams: [], lobs: [],
+    tide: 0, pain: 0, // the state of the war, for the show only
     beam: null, beamPulse: 0,
     events: [],
     run: { kills: 0, bestCombo: 0, gates: 0, gems: 0, bosses: 0, peakSquad: PLAYER.startSquad, damage: 0 },
@@ -84,7 +90,7 @@ function runScript(w, dt) {
   while (w.cursor < spawns.length && spawns[w.cursor].t <= w.scriptT) {
     const s = spawns[w.cursor++];
     if (s.kind === 'gates') {
-      const pair = rollGatePair(w.rng, { wave: w.wave, weapon: w.player.weapon, squad: w.player.squad });
+      const pair = rollGatePair(w.rng, { wave: w.wave, weapon: w.player.weapon, squad: w.player.squad, troops: w.player.troops, recruit: s.recruit });
       w.gates.push({ id: w.nextId++, z: ROAD.spawnZ, pair });
     } else {
       spawnEnemy(w, s.type, s.x, s.z);
@@ -119,7 +125,7 @@ function killEnemy(w, e) {
   w.run.kills += 1;
   const tierBefore = comboTier(w.combo);
   w.combo += 1;
-  w.comboT = w.stats.comboWindow;
+  w.comboT = w.stats.comboWindow + troopStats(w.player).comboWindow;
   w.run.bestCombo = Math.max(w.run.bestCombo, w.combo);
   if (comboTier(w.combo) > tierBefore) emit(w, 'comboTier', { tier: comboTier(w.combo), combo: w.combo });
   w.score += Math.round(def.score * comboMultiplier(w.combo) * (1 + 0.1 * (w.wave - 1)));
@@ -185,11 +191,22 @@ export function hurtSquad(w, amount, cause) {
     emit(w, 'shieldPop', { x: p.x });
     return 0;
   }
-  const lost = Math.min(p.squad, Math.round(amount));
-  p.squad -= lost;
+  const before = p.squad;
+  let left = Math.round(amount);
+  const blocked = Math.min(Math.floor(p.block), left);
+  if (blocked > 0) {
+    p.block -= blocked;
+    left -= blocked;
+    emit(w, 'block', { blocked, x: p.x });
+    if (left <= 0) return 0;
+  }
+  const lost = Math.min(p.squad, left);
+  setSquad(p, p.squad - lost);
+  w.pain = Math.min(1.2, w.pain + painFrom(lost, before));
   emit(w, 'hurt', { lost, x: p.x, cause });
   if (p.squad <= 0) {
     w.phase = 'over';
+    w.tide = -1; // the world stops here, so the monsters win at once
     w.cause = cause;
     w.beam = null;
     emit(w, 'over', { cause });
@@ -199,8 +216,14 @@ export function hurtSquad(w, amount, cause) {
 
 function growSquad(w, n) {
   const p = w.player;
-  p.squad = clamp(p.squad + n, 0, PLAYER.maxSquad);
+  setSquad(p, p.squad + n);
   w.run.peakSquad = Math.max(w.run.peakSquad, p.squad);
+}
+
+export function recruitTroops(w, id, n = TROOPS[id].pack) {
+  enlist(w.player, id, n);
+  w.run.peakSquad = Math.max(w.run.peakSquad, w.player.squad);
+  emit(w, 'recruit', { troop: id, n });
 }
 
 // ---------------------------------------------------------------- shooting
@@ -229,7 +252,7 @@ function soakIntoGate(w, row, gate, seconds, x) {
 function fire(w, dt) {
   const p = w.player;
   const profile = weaponProfile(p.weapon, w.stats.extraShots);
-  const rate = w.stats.fireRate * p.rateMul;
+  const rate = w.stats.fireRate * p.rateMul * troopStats(p).fireRate;
   w.beam = null;
 
   if (profile.beam) {
@@ -294,6 +317,65 @@ function fireDrones(w, dt) {
     });
   }
 }
+// Specialists fight on their own clocks and ignore gates in the way.
+function fireTroops(w, dt) {
+  const p = w.player;
+  const ready = (id) => {
+    if (!p.troops[id]) return false;
+    p.troopT[id] -= dt;
+    if (p.troopT[id] > 0) return false;
+    p.troopT[id] += TROOPS[id].every;
+    return true;
+  };
+  const gun = (1 + 0.27 * (p.weapon.level - 1)) * (p.weapon.evolved ? 1.6 : 1) * w.stats.damage * w.stats.fireRate;
+  const volley = (id) => PLAYER.baseDps * TROOPS[id].dps * p.troops[id] * TROOPS[id].every * squadPower(p.squad) * gun;
+  const inRange = () => w.enemies.filter((e) => !e.dead && e.z > 40 && e.z < PLAYER.bulletRange);
+
+  if (ready('sniper')) {
+    const marks = inRange().filter((e) => !e.def.prop).sort((a, b) => b.hp - a.hp).slice(0, Math.min(4, p.troops.sniper));
+    const dmg = volley('sniper');
+    for (const e of marks) {
+      const roll = rollDamage(w, dmg / marks.length);
+      emit(w, 'snipe', { x: e.x, z: e.z, r: e.r });
+      hitEnemy(w, e, roll.dmg, { crit: roll.crit });
+    }
+  }
+  if (ready('grenadier')) {
+    const marks = inRange().filter((e) => e.z > 160).sort((a, b) => a.z - b.z);
+    const n = marks.length ? Math.min(3, p.troops.grenadier) : 0;
+    for (let i = 0; i < n; i++) {
+      // Aims where the target will be, not where it is.
+      const e = marks[Math.floor((i * marks.length) / n)];
+      const closing = e.def.boss ? 0 : ROAD.scroll + e.def.speed;
+      w.lobs.push({ x0: p.x + (i - 1) * 24, x1: e.x, z1: Math.max(60, e.z - closing * 0.75), t: 0, dur: 0.75, dmg: volley('grenadier') / n });
+    }
+    if (n) emit(w, 'lob', { n });
+  }
+  if (ready('mech')) {
+    const marks = inRange().sort((a, b) => a.z - b.z);
+    for (let i = 0; i < p.troops.mech && marks.length && w.bullets.length < LIMITS.bullets; i++) {
+      const e = marks[i % marks.length];
+      const x = mechPosition(i, p);
+      const flight = Math.max(0.05, (e.z - 30) / 1400);
+      w.bullets.push({
+        x, z: 30, prevZ: 30, vx: clamp((e.x - x) / flight, -420, 420), vz: 1400, r: 8,
+        dmg: volley('mech') / p.troops.mech, charge: 0, pierce: 0, splash: 0, kind: 'mech', evolved: false, hit: null, dead: false,
+      });
+    }
+  }
+}
+
+function stepLobs(w, dt) {
+  for (const g of w.lobs) {
+    g.t += dt;
+    if (g.t < g.dur) continue;
+    g.dead = true;
+    explode(w, g.x1, g.z1, TROOPS.grenadier.splash, g.dmg, 'grenade');
+  }
+}
+
+// Mechs flank the squad but never step off the road.
+export const mechPosition = (i, p) => clamp(p.x + (i % 2 ? 1 : -1) * (squadRadius(p.squad) * 0.9 + 26), -172, 172);
 export const dronePosition = (i) => [-92, 92, 0][i % 3];
 
 function stepBullets(w, dt) {
@@ -471,7 +553,9 @@ function stepGates(w, dt) {
       p.rateMul = gateValue(gate);
       p.rateT = RATE_BUFF_SECONDS;
     } else {
-      p.squad = squadAfterGate(p.squad, gate);
+      if (gate.kind === 'recruit') {
+        if (blue) recruitTroops(w, gate.troop, gateValue(gate));
+      } else setSquad(p, squadAfterGate(p.squad, gate));
       w.run.peakSquad = Math.max(w.run.peakSquad, p.squad);
     }
     w.run.gates += 1;
@@ -527,7 +611,11 @@ export function usePickup(w, kind) {
   const p = w.player;
   emit(w, 'pickup', { kind });
   if (kind === 'magnet') for (const g of w.gems) g.all = true;
-  if (kind === 'recruits') growSquad(w, recruitsFor(w.wave));
+  if (kind === 'recruits') {
+    growSquad(w, recruitsFor(w.wave));
+    const troop = pickTroop(w.rng, p.troops);
+    if (troop) recruitTroops(w, troop, 1);
+  }
   if (kind === 'overdrive') {
     p.rateMul = 2;
     p.rateT = RATE_BUFF_SECONDS;
@@ -546,14 +634,14 @@ export function usePickup(w, kind) {
 function openDraft(w) {
   w.pendingDrafts -= 1;
   w.phase = 'draft';
-  w.draft = draftCards(w.rng, { upgrades: w.player.upgrades, weapon: w.player.weapon, wave: w.wave });
+  w.draft = draftCards(w.rng, { upgrades: w.player.upgrades, weapon: w.player.weapon, wave: w.wave, troops: w.player.troops });
   emit(w, 'draft', { level: w.level });
 }
 
 export function rerollDraft(w) {
   if (w.phase !== 'draft' || w.rerolls <= 0) return false;
   w.rerolls -= 1;
-  w.draft = draftCards(w.rng, { upgrades: w.player.upgrades, weapon: w.player.weapon, wave: w.wave });
+  w.draft = draftCards(w.rng, { upgrades: w.player.upgrades, weapon: w.player.weapon, wave: w.wave, troops: w.player.troops });
   return true;
 }
 
@@ -564,6 +652,8 @@ export function chooseCard(w, index) {
   if (card.id === 'evolve') {
     p.weapon = { ...p.weapon, evolved: true };
     emit(w, 'evolve', { weapon: p.weapon.id });
+  } else if (card.troop) {
+    recruitTroops(w, card.troop);
   } else if (card.id === 'tuneup') {
     p.weapon = { ...p.weapon, level: Math.min(MAX_WEAPON_LEVEL, p.weapon.level + 1) };
   } else {
@@ -585,7 +675,8 @@ export function revive(w) {
   if (w.phase !== 'over' || w.revives <= 0) return false;
   w.revives -= 1;
   w.phase = 'playing';
-  w.player.squad = Math.max(PLAYER.reviveSquad, Math.round(w.run.peakSquad * 0.35));
+  setSquad(w.player, Math.max(PLAYER.reviveSquad, w.run.peakSquad * 0.35));
+  w.pain = w.tide = 0;
   w.player.invuln = PLAYER.reviveInvuln;
   w.orbs = [];
   w.slams = [];
@@ -619,6 +710,16 @@ function stepPlayer(w, dt, input) {
       emit(w, 'regen', {});
     }
   }
+  const troop = troopStats(p);
+  if (troop.healEvery) {
+    p.troopT.medic += dt;
+    if (p.troopT.medic >= troop.healEvery) {
+      p.troopT.medic = 0;
+      growSquad(w, troop.healAmount);
+      emit(w, 'regen', {});
+    }
+  }
+  p.block = Math.min(troop.blockMax, p.block + (troop.blockMax / 9) * dt);
   if (w.stats.shieldEvery && !p.shield) {
     p.shieldT += dt;
     if (p.shieldT >= w.stats.shieldEvery) {
@@ -638,6 +739,8 @@ export function stepWorld(w, dt, input = {}) {
   stepGates(w, dt);
   fire(w, dt);
   fireDrones(w, dt);
+  fireTroops(w, dt);
+  stepLobs(w, dt);
   stepBullets(w, dt);
   stepEnemies(w, dt);
   if (w.phase === 'playing') stepHazards(w, dt);
@@ -655,6 +758,8 @@ export function stepWorld(w, dt, input = {}) {
   w.gems = w.gems.filter((g) => !g.dead);
   w.pickups = w.pickups.filter((k) => !k.dead);
   w.orbs = w.orbs.filter((o) => !o.dead);
+  w.lobs = w.lobs.filter((g) => !g.dead);
+  stepTide(w, dt, !!findBoss(w)?.enraged);
   if (w.phase === 'playing' && w.pendingDrafts > 0) openDraft(w);
   return w;
 }

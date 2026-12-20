@@ -10,6 +10,7 @@ function gateWorth(gate, w) {
   // Assume some of the remaining approach is spent shooting the gate.
   const v = gateValue(gate);
   if (gate.kind === 'add') return v > 0 ? v + 4 : v * 0.6;
+  if (gate.kind === 'recruit') return 11 + (gate.troop === 'mech' ? 8 : 0);
   if (gate.kind === 'mul') return squad * (v - 1) + 5;
   if (gate.kind === 'rate') return (v - 1) * 10 + 2;
   return isBlue(gate) ? 16 : 9;
@@ -48,13 +49,13 @@ export function botTarget(w) {
 }
 
 const PRIORITY = [
-  'evolve', 'tuneup', 'twin', 'damage', 'trigger', 'crit', 'boom', 'shield', 'drone', 'pierce', 'medic', 'recruits', 'hacker', 'combo', 'magnet',
+  'evolve', 'troop:mech', 'tuneup', 'twin', 'troop:grenadier', 'troop:sniper', 'damage', 'trigger', 'crit', 'troop:guard', 'troop:medic', 'troop:sax', 'boom', 'shield', 'drone', 'pierce', 'medic', 'recruits', 'hacker', 'combo', 'magnet',
 ];
 
 export function botPick(w) {
   let best = 0;
   w.draft.forEach((card, i) => {
-    const rank = (c) => PRIORITY.indexOf(c.id) - (c.hint ? 8 : 0);
+    const rank = (c) => PRIORITY.indexOf(c.id) - (c.hint && !c.troop ? 8 : 0);
     if (rank(card) < rank(w.draft[best])) best = i;
   });
   return best;

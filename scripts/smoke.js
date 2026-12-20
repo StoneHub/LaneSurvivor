@@ -56,14 +56,37 @@ async function desktop() {
     return window.__lane.mode === 'play';
   });
 
+  // One card is always a class. Take it and somebody new is in the squad.
+  await levelUp(page);
+  await mode(page, 'draft');
+  const troop = await page.evaluate(() => window.__lane.world.draft.find((c) => c.troop).troop);
+  await until(page, (id) => {
+    const { world, mode } = window.__lane;
+    if (mode === 'draft') dispatchEvent(new KeyboardEvent('keydown', { code: `Digit${world.draft.findIndex((c) => c.troop === id) + 1}` }));
+    return mode === 'play' && world.player.troops[id] > 0;
+  }, troop);
+  await page.locator(`#roster [data-troop=${troop}]`).waitFor();
+
   await page.keyboard.press('Escape');
   await mode(page, 'pause');
   const frozen = await page.evaluate(() => window.__lane.world.time);
   await page.locator('[data-setting=sound]').click();
   assert.equal(await page.locator('[data-setting=sound]').getAttribute('aria-checked'), 'false');
   assert.equal(await page.evaluate(() => window.__lane.world.time), frozen, 'pause stops the clock');
+  await until(page, () => window.__lane.audio.beat() !== null);
+  await page.locator('[data-setting=music]').click();
+  await until(page, () => window.__lane.audio.beat() === null);
+  await page.locator('[data-setting=music]').click();
+  await until(page, () => window.__lane.audio.beat() !== null);
   await page.keyboard.press('Escape');
   await mode(page, 'play');
+
+  // The city can swing from one extreme to the other without an error.
+  for (const tide of [-1, 1, -1]) await page.evaluate((t) => new Promise((done) => {
+    const end = performance.now() + 900;
+    const hold = () => { window.__lane.world.tide = t; performance.now() < end ? requestAnimationFrame(hold) : done(); };
+    hold();
+  }), tide);
 
   await until(page, () => window.__lane.world.score > 0); // zero is not a record
   await wipe(page);
@@ -85,7 +108,7 @@ async function desktop() {
   });
   assert.ok(await page.evaluate(() => window.__lane.world.time) < 1, 'retry is a fresh run');
   assert.deepEqual(errors, []);
-  console.log('ok  desktop: keys, draft, pause, mute, game over, retry, saved best');
+  console.log('ok  desktop: keys, draft, recruiting, pause, mute, music, city, game over, retry, saved best');
 }
 
 async function phone() {
@@ -97,6 +120,7 @@ async function phone() {
   await mode(page, 'play');
   assert.equal(await page.evaluate(() => window.__lane.audio.state), 'running', 'the first tap unlocks sound');
 
+  await until(page, () => window.__lane.audio.beat() > 1); // the band is playing
   await touch('touchStart', 200);
   for (const x of [220, 250, 280]) await touch('touchMove', x);
   await until(page, () => window.__lane.world.player.x > 90);
@@ -124,7 +148,7 @@ async function phone() {
   await mode(page, 'over');
   assert.equal(await page.locator('#reviveBtn').isVisible(), false, 'one revive a run');
   assert.deepEqual(errors, []);
-  console.log('ok  phone: tap, drag, sound unlock, layout, fake ad, revive');
+  console.log('ok  phone: tap, drag, sound unlock, music, layout, fake ad, revive');
 }
 
 try {

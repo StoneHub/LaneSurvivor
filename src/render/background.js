@@ -2,10 +2,34 @@ import { themeFor } from './palette.js';
 import { ROAD } from '../sim/config.js';
 import { createRng } from '../sim/rng.js';
 
-const MARGIN = 48; // overscan, so camera shake never shows an edge
+export const MARGIN = 48; // overscan, so camera shake never shows an edge
 
-// Sky, skyline and road are baked once per wave. Only the moving stripes are
+// Sky, far skyline and road are baked once per wave. Only the moving stripes are
 // drawn every frame.
+// Buildings from x0 to x1, lower near the road so the sun stays clear. Returns
+// where each one stands.
+export function drawSkyline(c, { x0, x1, horizon, cx, field, height, color, lit, glow, rng }) {
+  const lots = [];
+  for (let x = x0; x < x1;) {
+    const w = rng.range(18, 46);
+    const away = Math.min(1, Math.abs(x + w / 2 - cx) / (field * 0.55));
+    const h = horizon * height * (0.18 + 0.82 * away) * rng.range(0.55, 1.1);
+    c.fillStyle = color;
+    c.fillRect(x, horizon - h, w - 2, h);
+    if (rng.chance(0.3)) c.fillRect(x + w / 2 - 1, horizon - h - 10, 2, 10);
+    for (let wy = horizon - h + 5; wy < horizon - 5; wy += 7) {
+      for (let wx = x + 4; wx < x + w - 7; wx += 7) {
+        if (!rng.chance(lit)) continue;
+        c.fillStyle = rng.chance(0.6) ? `${glow}aa` : '#ffd23f99';
+        c.fillRect(wx, wy, 3, 3.5);
+      }
+    }
+    lots.push({ x, w, h });
+    x += w;
+  }
+  return lots;
+}
+
 export function createBackground() {
   let cache = null;
 
@@ -57,26 +81,8 @@ export function createBackground() {
     c.fillStyle = halo;
     c.fillRect(-MARGIN, -MARGIN, W + MARGIN * 2, horizon + MARGIN);
 
-    // two skyline layers, lower near the road so the sun stays clear
-    for (const layer of [{ h: 0.5, a: '#150a33', win: 0.10 }, { h: 0.34, a: '#0b0520', win: 0.28 }]) {
-      let x = -MARGIN;
-      while (x < W + MARGIN) {
-        const bw = rng.range(18, 46);
-        const away = Math.min(1, Math.abs(x + bw / 2 - cx) / (view.field * 0.55));
-        const bh = horizon * layer.h * (0.18 + 0.82 * away) * rng.range(0.55, 1.1);
-        c.fillStyle = layer.a;
-        c.fillRect(x, horizon - bh, bw - 2, bh);
-        if (rng.chance(0.3)) c.fillRect(x + bw / 2 - 1, horizon - bh - 10, 2, 10);
-        for (let wy = horizon - bh + 5; wy < horizon - 5; wy += 7) {
-          for (let wx = x + 4; wx < x + bw - 7; wx += 7) {
-            if (!rng.chance(layer.win)) continue;
-            c.fillStyle = rng.chance(0.6) ? `${theme.glow}aa` : '#ffd23f99';
-            c.fillRect(wx, wy, 3, 3.5);
-          }
-        }
-        x += bw;
-      }
-    }
+    // the far skyline; the near one is alive and belongs to city.js
+    drawSkyline(c, { x0: -MARGIN, x1: W + MARGIN, horizon, cx, field: view.field, height: 0.46, color: '#150a33', lit: 0.1, glow: theme.glow, rng });
 
     // ground
     const ground = c.createLinearGradient(0, horizon, 0, H);

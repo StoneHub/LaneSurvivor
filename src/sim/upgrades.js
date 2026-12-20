@@ -1,5 +1,6 @@
 import { WEAPONS, MAX_WEAPON_LEVEL, canEvolve, weaponName } from './weapons.js';
 import { COMBO } from './config.js';
+import { TROOPS, noTroops, pickTroop, troopName } from './troops.js';
 
 export const RARITY = {
   common: { weight: 10 },
@@ -11,7 +12,7 @@ export const RARITY = {
 export const UPGRADES = {
   damage: { name: 'HOT LEAD', text: '+25% damage', icon: 'flame', rarity: 'common', max: 6 },
   trigger: { name: 'TRIGGER HAPPY', text: '+18% fire rate', icon: 'bolt', rarity: 'common', max: 5 },
-  recruits: { name: 'FRESH RECRUITS', text: '', icon: 'squad', rarity: 'common', max: Infinity },
+  recruits: { name: 'FRESH TROOPERS', text: '', icon: 'squad', rarity: 'common', max: Infinity },
   magnet: { name: 'GEM MAGNET', text: '+45% pickup range, +12% XP', icon: 'magnet', rarity: 'common', max: 4 },
   hacker: { name: 'GATE HACKER', text: 'Gates charge 40% faster', icon: 'gate', rarity: 'common', max: 4 },
   crit: { name: 'CRIT GOGGLES', text: '+12% chance of ×2.5 hits', icon: 'crit', rarity: 'rare', max: 4 },
@@ -47,8 +48,17 @@ export function deriveStats(upgrades) {
   };
 }
 
-// Three different cards. An available evolution always takes the first slot.
-export function draftCards(rng, { upgrades, weapon, wave }) {
+export function troopCard(id, troops) {
+  const t = TROOPS[id];
+  return {
+    id: `troop:${id}`, troop: id, name: `+${t.pack} ${troopName(id, t.pack)}`, icon: id, rarity: t.rarity,
+    level: 0, max: 0, text: t.text, hint: troops[id] ? `${troops[id]} in the squad` : `♪ Plays ${t.plays}`,
+  };
+}
+
+// Three different cards. An available evolution always takes the first slot,
+// and one slot always recruits a specialist while there is room for one.
+export function draftCards(rng, { upgrades, weapon, wave, troops = noTroops() }) {
   const pool = Object.entries(UPGRADES)
     .filter(([id, u]) => (upgrades[id] ?? 0) < u.max)
     .map(([id, u]) => {
@@ -77,12 +87,15 @@ export function draftCards(rng, { upgrades, weapon, wave }) {
       level: 0, max: 0, text: 'WEAPON EVOLUTION', hint: '',
     });
   }
-  while (cards.length < 3 && pool.length) {
+  const troop = pickTroop(rng, troops);
+  const slots = troop ? 2 : 3;
+  while (cards.length < slots && pool.length) {
     const card = rng.weighted(pool);
     pool.splice(pool.indexOf(card), 1);
     const { weight, ...rest } = card;
     cards.push(rest);
   }
+  if (troop) cards.push(troopCard(troop, troops));
   return cards;
 }
 
