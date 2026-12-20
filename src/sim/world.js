@@ -1,0 +1,672 @@
+import {
+  ROAD, PLAYER, ENEMIES, LIMITS, clamp, laneOf, squadRadius, squadPower, squadStreams,
+  enemyHpScale, enemySpeedScale, biteDamage, xpForLevel, comboMultiplier, comboTier,
+} from './config.js';
+import { createRng } from './rng.js';
+import { buildWave } from './waves.js';
+import { weaponProfile, MAX_WEAPON_LEVEL } from './weapons.js';
+import {
+  rollGatePair, chargeGate, gateLabel, gateValue, isBlue, isMaxed,
+  squadAfterGate, weaponAfterGate, RATE_BUFF_SECONDS,
+} from './gates.js';
+import { deriveStats, draftCards, recruitsFor } from './upgrades.js';
+
+// The whole game as plain data plus stepWorld(). No DOM, no clock, no
+// Math.random. The renderer reads this state; w.events tells it what to celebrate.
+
+export function createWorld({ seed = 1, wave = 1 } = {}) {
+  const w = {
+    seed,
+    rng: createRng(seed),
+    phase: 'playing', // playing | draft | over
+    time: 0,
+    distance: 0,
+    wave: wave - 1,
+    script: null,
+    scriptT: 0,
+    cursor: 0,
+    breather: 0, // quiet seconds after a boss, to enjoy it and grab the loot
+    nextId: 1,
+    player: {
+      x: 0, targetX: 0, vx: 0,
+      squad: PLAYER.startSquad,
+      weapon: { id: 'blaster', level: 1, evolved: false },
+      upgrades: {},
+      fireT: 0.4, droneT: 0, regenT: 0, shieldT: 0, shield: 0,
+      invuln: 0, rateMul: 1, rateT: 0,
+    },
+    stats: deriveStats({}),
+    level: 1, xp: 0, xpNeed: xpForLevel(1),
+    draft: null, pendingDrafts: 0, rerolls: 1,
+    score: 0, combo: 0, comboT: 0,
+    revives: 1,
+    cause: '', // what finished the squad off
+    enemies: [], bullets: [], gates: [], gems: [], pickups: [], orbs: [], slams: [],
+    beam: null, beamPulse: 0,
+    events: [],
+    run: { kills: 0, bestCombo: 0, gates: 0, gems: 0, bosses: 0, peakSquad: PLAYER.startSquad, damage: 0 },
+  };
+  startWave(w);
+  return w;
+}
+
+const emit = (w, type, data) => w.events.push({ type, ...data });
+
+function startWave(w) {
+  w.wave += 1;
+  w.script = buildWave(w.wave, w.rng);
+  w.scriptT = 0;
+  w.cursor = 0;
+  emit(w, 'wave', { wave: w.wave, boss: w.script.boss });
+}
+
+export const findBoss = (w) => w.enemies.find((e) => e.def.boss) ?? null;
+
+// ---------------------------------------------------------------- spawning
+
+export function spawnEnemy(w, type, x, z) {
+  const def = ENEMIES[type];
+  if (!def.boss && w.enemies.length >= LIMITS.enemies) return null;
+  const hp = def.hp * enemyHpScale(w.wave);
+  const e = {
+    id: w.nextId++, type, def, x, z, hp, maxHp: hp, r: def.radius,
+    offset: w.rng.range(-1, 1), biteT: 0, flash: 0, age: w.rng.range(0, 6), dead: false,
+  };
+  if (def.boss) Object.assign(e, { attackT: 2.2, attackN: 0, fightT: 0 });
+  w.enemies.push(e);
+  return e;
+}
+
+function runScript(w, dt) {
+  w.scriptT += dt;
+  w.breather = Math.max(0, w.breather - dt);
+  const { spawns, duration } = w.script;
+  while (w.cursor < spawns.length && spawns[w.cursor].t <= w.scriptT) {
+    const s = spawns[w.cursor++];
+    if (s.kind === 'gates') {
+      const pair = rollGatePair(w.rng, { wave: w.wave, weapon: w.player.weapon, squad: w.player.squad });
+      w.gates.push({ id: w.nextId++, z: ROAD.spawnZ, pair });
+    } else {
+      spawnEnemy(w, s.type, s.x, s.z);
+      if (s.kind === 'boss') emit(w, 'bossSpawn', { boss: s.type });
+    }
+  }
+  // The next wave waits for the boss, but not for stragglers.
+  if (w.scriptT >= duration && w.cursor >= spawns.length && !findBoss(w) && !w.breather) startWave(w);
+}
+
+// ---------------------------------------------------------------- damage
+
+function hitEnemy(w, e, amount, { crit = false, quiet = false } = {}) {
+  if (e.dead) return;
+  const dealt = Math.min(amount, e.hp);
+  e.hp -= amount;
+  e.flash = 0.09;
+  w.run.damage += dealt;
+  emit(w, 'hit', { id: e.id, x: e.x, z: e.z, r: e.r, dmg: amount, crit, quiet, boss: !!e.def.boss });
+  if (e.hp <= 0) killEnemy(w, e);
+}
+
+function rollDamage(w, base) {
+  const crit = w.rng.chance(w.stats.critChance);
+  return { dmg: crit ? base * w.stats.critMul : base, crit };
+}
+
+function killEnemy(w, e) {
+  if (e.dead) return;
+  e.dead = true;
+  const { def } = e;
+  w.run.kills += 1;
+  const tierBefore = comboTier(w.combo);
+  w.combo += 1;
+  w.comboT = w.stats.comboWindow;
+  w.run.bestCombo = Math.max(w.run.bestCombo, w.combo);
+  if (comboTier(w.combo) > tierBefore) emit(w, 'comboTier', { tier: comboTier(w.combo), combo: w.combo });
+  w.score += Math.round(def.score * comboMultiplier(w.combo) * (1 + 0.1 * (w.wave - 1)));
+  emit(w, 'kill', { id: e.id, enemy: e.type, x: e.x, z: e.z, r: e.r });
+
+  dropGems(w, e.x, e.z, def.gem);
+  if (e.type === 'splitter') {
+    for (const side of [-1, 1]) spawnEnemy(w, 'runner', clamp(e.x + side * 22, -180, 180), e.z + 10);
+  }
+  if (e.type === 'crate') {
+    w.pickups.push({ id: w.nextId++, x: e.x, z: e.z, kind: w.rng.pick(['magnet', 'nuke', 'overdrive', 'recruits']) });
+  }
+  if (e.type === 'tnt') explode(w, e.x, e.z, 150, ENEMIES.grunt.hp * 7 * enemyHpScale(w.wave), 'tnt');
+  else if (!def.boss && w.stats.boomChance > 0 && w.rng.chance(w.stats.boomChance)) {
+    explode(w, e.x, e.z, 85, ENEMIES.grunt.hp * 1.6 * enemyHpScale(w.wave), 'boom');
+  }
+  if (def.boss) {
+    w.run.bosses += 1;
+    w.slams = [];
+    w.orbs = [];
+    w.breather = 1.8;
+    emit(w, 'bossDie', { boss: e.type, x: e.x, z: e.z, r: e.r });
+    // Its minions go down with it.
+    for (const other of w.enemies) if (!other.dead && !other.def.boss && other.z > 0) killEnemy(w, other);
+    w.pickups.push({ id: w.nextId++, x: 0, z: e.z - 60, kind: 'magnet' });
+  }
+}
+
+// Chains are safe: killEnemy marks the enemy dead before it can explode again.
+export function explode(w, x, z, radius, dmg, kind) {
+  emit(w, 'explode', { x, z, radius, kind });
+  for (const e of w.enemies.slice()) {
+    if (e.dead) continue;
+    if (Math.hypot(e.x - x, (e.z - z) * 0.8) <= radius + e.r) hitEnemy(w, e, dmg, { quiet: true });
+  }
+}
+
+function dropGems(w, x, z, total) {
+  let left = total;
+  while (left > 0) {
+    const value = left >= 10 ? 10 : left >= 3 ? 3 : 1;
+    left -= value;
+    if (w.gems.length >= LIMITS.gems) {
+      w.gems[w.gems.length - 1].value += value;
+      continue;
+    }
+    const spread = total > 6 ? 70 : 14;
+    w.gems.push({
+      x: clamp(x + w.rng.range(-spread, spread), -190, 190),
+      z: z + w.rng.range(-spread, spread), value, pull: 0, all: false,
+    });
+  }
+}
+
+// Returns how many squad members were lost.
+export function hurtSquad(w, amount, cause) {
+  const p = w.player;
+  if (p.invuln > 0 || w.phase !== 'playing' || amount <= 0) return 0;
+  if (p.shield > 0) {
+    p.shield = 0;
+    p.shieldT = 0;
+    p.invuln = 0.35;
+    emit(w, 'shieldPop', { x: p.x });
+    return 0;
+  }
+  const lost = Math.min(p.squad, Math.round(amount));
+  p.squad -= lost;
+  emit(w, 'hurt', { lost, x: p.x, cause });
+  if (p.squad <= 0) {
+    w.phase = 'over';
+    w.cause = cause;
+    w.beam = null;
+    emit(w, 'over', { cause });
+  }
+  return lost;
+}
+
+function growSquad(w, n) {
+  const p = w.player;
+  p.squad = clamp(p.squad + n, 0, PLAYER.maxSquad);
+  w.run.peakSquad = Math.max(w.run.peakSquad, p.squad);
+}
+
+// ---------------------------------------------------------------- shooting
+
+function volleyDamage(w, profile) {
+  const comboBonus = 1 + w.stats.comboDamage * (comboTier(w.combo) + 1);
+  return PLAYER.baseDps * profile.power * profile.interval * squadPower(w.player.squad) * w.stats.damage * comboBonus;
+}
+
+// The first gate on this x that still soaks up fire, or null.
+function gateInPath(w, x, zMin, zMax) {
+  let best = null;
+  for (const row of w.gates) {
+    if (row.z <= zMin || row.z > zMax) continue;
+    const gate = row.pair[x < 0 ? 0 : 1];
+    if (!isMaxed(gate) && (!best || row.z < best.row.z)) best = { row, gate };
+  }
+  return best;
+}
+
+function soakIntoGate(w, row, gate, seconds, x) {
+  const result = chargeGate(gate, seconds * w.stats.gateCharge);
+  emit(w, 'gateHit', { row: row.id, side: row.pair.indexOf(gate), x, z: row.z, ...result });
+}
+
+function fire(w, dt) {
+  const p = w.player;
+  const profile = weaponProfile(p.weapon, w.stats.extraShots);
+  const rate = w.stats.fireRate * p.rateMul;
+  w.beam = null;
+
+  if (profile.beam) {
+    const soak = gateInPath(w, p.x, 0, PLAYER.bulletRange);
+    const reach = soak ? soak.row.z : PLAYER.bulletRange;
+    w.beam = { x: p.x, width: profile.width, z: reach, evolved: profile.evolved };
+    p.fireT -= dt;
+    if (p.fireT > 0) return;
+    p.fireT += profile.interval;
+    // Fire rate raises beam damage; the tick itself stays fixed.
+    const dmg = volleyDamage(w, profile) * rate;
+    const targets = w.enemies
+      .filter((e) => !e.dead && e.z > -10 && e.z - e.r < reach && Math.abs(e.x - p.x) < profile.width / 2 + e.r)
+      .sort((a, b) => a.z - b.z)
+      .slice(0, profile.targets + w.stats.pierce);
+    for (const e of targets) {
+      const roll = rollDamage(w, dmg);
+      hitEnemy(w, e, roll.dmg, { crit: roll.crit });
+    }
+    if (targets.length && !soak) w.beam.z = Math.max(...targets.map((e) => e.z)) + 40;
+    if (soak) soakIntoGate(w, soak.row, soak.gate, profile.interval, p.x);
+    if (++w.beamPulse % 3 === 0) emit(w, 'shoot', { weapon: 'laser', x: p.x, evolved: profile.evolved });
+    return;
+  }
+
+  p.fireT -= dt * rate;
+  if (p.fireT > 0) return;
+  p.fireT += profile.interval;
+  const count = profile.count + (profile.splash ? 0 : squadStreams(p.squad));
+  const dmg = volleyDamage(w, profile) / count;
+  for (let i = 0; i < count && w.bullets.length < LIMITS.bullets; i++) {
+    const k = i - (count - 1) / 2;
+    const speed = profile.speed ?? PLAYER.bulletSpeed;
+    w.bullets.push({
+      x: p.x + k * profile.gap, z: 24, prevZ: 24,
+      vx: k * profile.fan * 260, vz: speed,
+      r: profile.radius, dmg, charge: profile.interval / count / rate,
+      pierce: profile.pierce + w.stats.pierce, splash: profile.splash,
+      kind: p.weapon.id, evolved: profile.evolved, hit: null, dead: false,
+    });
+  }
+  emit(w, 'shoot', { weapon: p.weapon.id, x: p.x, count, evolved: profile.evolved });
+}
+
+function fireDrones(w, dt) {
+  const n = w.stats.drones;
+  if (!n) return;
+  const p = w.player;
+  p.droneT -= dt * p.rateMul;
+  if (p.droneT > 0) return;
+  p.droneT += 0.5;
+  const targets = w.enemies.filter((e) => !e.dead && e.z > 30 && e.z < 900).sort((a, b) => a.z - b.z);
+  if (!targets.length) return;
+  for (let i = 0; i < n; i++) {
+    const e = targets[i % targets.length];
+    const x = p.x + dronePosition(i);
+    const flight = Math.max(0.05, (e.z - 40) / 1300);
+    w.bullets.push({
+      x, z: 40, prevZ: 40, vx: (e.x - x) / flight, vz: 1300, r: 9,
+      dmg: PLAYER.baseDps * 0.3 * squadPower(p.squad) * w.stats.damage, charge: 0.02,
+      pierce: 0, splash: 0, kind: 'drone', evolved: false, hit: null, dead: false,
+    });
+  }
+}
+export const dronePosition = (i) => [-92, 92, 0][i % 3];
+
+function stepBullets(w, dt) {
+  for (const b of w.bullets) {
+    b.prevZ = b.z;
+    b.z += b.vz * dt;
+    b.x += b.vx * dt;
+    if (b.kind === 'rocket') {
+      const t = nearestAhead(w, b);
+      if (t) b.vx += clamp((t.x - b.x) * 9 - b.vx, -1400 * dt, 1400 * dt);
+    }
+    if (b.z > PLAYER.bulletRange || Math.abs(b.x) > ROAD.half + 60) b.dead = true;
+  }
+  for (const b of w.bullets) {
+    if (b.dead) continue;
+    const soak = gateInPath(w, b.x, b.prevZ - ROAD.scroll * dt, b.z);
+    for (const e of w.enemies) {
+      if (e.dead || b.hit?.has(e.id) || !bulletHits(b, e)) continue;
+      if (soak && e.z > soak.row.z) continue;
+      const roll = rollDamage(w, b.dmg);
+      if (b.splash) {
+        explode(w, b.x, e.z, b.splash, roll.dmg, b.evolved ? 'nukelet' : 'rocket');
+        b.dead = true;
+      } else {
+        hitEnemy(w, e, roll.dmg, { crit: roll.crit });
+        if (b.pierce-- <= 0) b.dead = true;
+        else (b.hit ??= new Set()).add(e.id);
+      }
+      if (b.dead) break;
+    }
+    if (!b.dead && soak) {
+      soakIntoGate(w, soak.row, soak.gate, b.charge, b.x);
+      b.dead = true;
+    }
+  }
+}
+
+export const bulletHits = (b, e) =>
+  Math.abs(b.x - e.x) <= b.r + e.r && b.z + b.r >= e.z - e.r && b.prevZ - b.r <= e.z + e.r;
+
+function nearestAhead(w, b) {
+  let best = null;
+  for (const e of w.enemies) {
+    if (e.dead || e.z < b.z || Math.abs(e.x - b.x) > 140) continue;
+    if (!best || e.z < best.z) best = e;
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- enemies
+
+function stepEnemies(w, dt) {
+  const p = w.player;
+  const reach = squadRadius(p.squad);
+  const speedScale = enemySpeedScale(w.wave);
+  for (const e of w.enemies) {
+    if (e.dead) continue;
+    e.age += dt;
+    e.flash = Math.max(0, e.flash - dt);
+    if (e.def.boss) {
+      stepBoss(w, e, dt);
+      continue;
+    }
+    e.z -= (ROAD.scroll + e.def.speed * speedScale) * dt;
+    if (e.z < 620 && e.z > 0 && e.def.home) {
+      const want = p.x + e.offset * reach;
+      e.x += clamp(want - e.x, -e.def.home * speedScale * dt, e.def.home * speedScale * dt);
+    }
+    if (e.z < reach * 0.55 + e.r && e.z > -reach * 0.7 && Math.abs(e.x - p.x) < reach * 0.85 + e.r) {
+      if (p.invuln > 0) {
+        if (!e.def.prop) e.dead = true; // brushed aside, no reward
+        continue;
+      }
+      const bite = biteDamage(e.def.bite, w.wave, p.squad);
+      e.dead = true;
+      emit(w, 'bite', { x: e.x, z: e.z, enemy: e.type });
+      if (e.type === 'tnt') explode(w, e.x, e.z, 150, ENEMIES.grunt.hp * 7 * enemyHpScale(w.wave), 'tnt');
+      hurtSquad(w, bite, e.type);
+      if (w.phase !== 'playing') return;
+    }
+    if (e.z < ROAD.despawnZ) e.dead = true;
+  }
+}
+
+const LANES = Array.from({ length: ROAD.lanes }, (_, i) => i);
+
+function stepBoss(w, e, dt) {
+  const p = w.player;
+  const mega = e.type === 'mega';
+  if (e.z > e.def.stopZ) {
+    e.z = Math.max(e.def.stopZ, e.z - (ROAD.scroll + e.def.speed) * dt);
+    return;
+  }
+  e.fightT += dt;
+  const enraged = e.fightT > 26;
+  e.enraged = enraged;
+  const sway = ROAD.half - e.r * 0.9;
+  e.x += clamp(Math.sin(e.fightT * 0.9) * sway - e.x, -130 * dt, 130 * dt);
+  // A fight cannot be stalled forever: an enraged boss walks at you.
+  if (enraged) e.z = Math.max(90, e.z - 22 * dt);
+
+  e.attackT -= dt * (enraged ? 1.8 : 1);
+  if (e.attackT > 0) return;
+  const cycle = mega ? ['slam', 'orbs', 'summon', 'slam'] : ['slam', 'summon', 'orbs'];
+  const attack = cycle[e.attackN++ % cycle.length];
+  e.attackT = mega ? 2.5 : 2.9;
+  if (attack === 'slam') {
+    // Always aims at the lane you stand in, and always leaves a way out.
+    const count = mega ? 2 : 1;
+    const lanes = [laneOf(p.x)];
+    while (lanes.length < count) {
+      const lane = w.rng.pick(LANES);
+      if (!lanes.includes(lane)) lanes.push(lane);
+    }
+    w.slams.push({ lanes, t: 0, delay: 1.15 });
+    emit(w, 'slamWarn', { lanes });
+  } else if (attack === 'orbs') {
+    const n = mega ? 5 : 3;
+    for (let i = 0; i < n; i++) {
+      const spread = (i - (n - 1) / 2) * 62;
+      const flight = e.z / 340;
+      w.orbs.push({ x: e.x, z: e.z - e.r * 0.4, vx: (p.x + spread - e.x) / flight, vz: -340, r: 15, dead: false });
+    }
+    emit(w, 'orbs', { x: e.x, z: e.z });
+  } else {
+    const n = 5 + Math.min(8, w.wave);
+    for (let i = 0; i < n; i++) {
+      spawnEnemy(w, i % 3 ? 'grunt' : 'runner', clamp(e.x + (i - n / 2) * 34, -180, 180), e.z + 60 + (i % 2) * 40);
+    }
+    emit(w, 'summon', { x: e.x, z: e.z });
+  }
+}
+
+function stepHazards(w, dt) {
+  const p = w.player;
+  for (const s of w.slams) {
+    s.t += dt;
+    if (s.t < s.delay || s.done) continue;
+    s.done = true;
+    emit(w, 'slam', { lanes: s.lanes });
+    if (s.lanes.includes(laneOf(p.x))) hurtSquad(w, Math.max(3, p.squad * 0.22), 'slam');
+  }
+  w.slams = w.slams.filter((s) => !s.done);
+  const reach = squadRadius(p.squad) * 0.75;
+  for (const o of w.orbs) {
+    o.x += o.vx * dt;
+    o.z += o.vz * dt;
+    if (Math.hypot(o.x - p.x, o.z) < reach + o.r * 0.6) {
+      o.dead = true;
+      hurtSquad(w, Math.max(1, p.squad * 0.05), 'orb');
+    }
+    if (o.z < ROAD.despawnZ) o.dead = true;
+  }
+}
+
+// ---------------------------------------------------------------- gates and loot
+
+function stepGates(w, dt) {
+  const p = w.player;
+  for (const row of w.gates) {
+    row.z -= ROAD.scroll * dt;
+    if (row.z > 0 || row.done) continue;
+    row.done = true;
+    const side = p.x < 0 ? 0 : 1;
+    const gate = row.pair[side];
+    const blue = isBlue(gate);
+    const label = gateLabel(gate);
+    const before = p.squad;
+    if (gate.kind === 'weapon') {
+      const next = weaponAfterGate(p.weapon, gate);
+      if (blue && next.id === p.weapon.id && next.level === p.weapon.level) growSquad(w, recruitsFor(w.wave));
+      p.weapon = next;
+      p.fireT = Math.min(p.fireT, 0.1);
+    } else if (gate.kind === 'rate') {
+      p.rateMul = gateValue(gate);
+      p.rateT = RATE_BUFF_SECONDS;
+    } else {
+      p.squad = squadAfterGate(p.squad, gate);
+      w.run.peakSquad = Math.max(w.run.peakSquad, p.squad);
+    }
+    w.run.gates += 1;
+    if (blue) w.score += 50 * w.wave;
+    emit(w, 'gatePass', { side, kind: gate.kind, blue, label, delta: p.squad - before, weapon: gate.weapon });
+  }
+  w.gates = w.gates.filter((r) => r.z > ROAD.despawnZ);
+}
+
+function stepLoot(w, dt) {
+  const p = w.player;
+  for (const g of w.gems) {
+    g.z -= ROAD.scroll * dt;
+    const dx = p.x - g.x;
+    const dz = -g.z;
+    const dist = Math.hypot(dx, dz);
+    if (g.all || dist < w.stats.magnet + squadRadius(p.squad) * 0.5) {
+      g.pull = Math.min(1500, g.pull + 2600 * dt);
+      const move = Math.min(dist, g.pull * dt);
+      if (dist > 0.01) {
+        g.x += (dx / dist) * move;
+        g.z += (dz / dist) * move;
+      }
+      if (dist - move < 24) {
+        g.dead = true;
+        w.run.gems += g.value;
+        w.xp += g.value * w.stats.xp;
+        w.score += g.value * 2;
+        emit(w, 'gem', { value: g.value });
+      }
+    }
+    if (g.z < ROAD.despawnZ) g.dead = true;
+  }
+  for (const k of w.pickups) {
+    k.z -= ROAD.scroll * dt;
+    if (k.z < 320) k.x += clamp(p.x - k.x, -150 * dt, 150 * dt);
+    if (k.z < 34 && k.z > -60 && Math.abs(k.x - p.x) < squadRadius(p.squad) + 30) {
+      k.dead = true;
+      usePickup(w, k.kind);
+    }
+    if (k.z < ROAD.despawnZ) k.dead = true;
+  }
+  while (w.xp >= w.xpNeed) {
+    w.xp -= w.xpNeed;
+    w.level += 1;
+    w.xpNeed = xpForLevel(w.level);
+    w.pendingDrafts += 1;
+    emit(w, 'levelUp', { level: w.level });
+  }
+}
+
+export function usePickup(w, kind) {
+  const p = w.player;
+  emit(w, 'pickup', { kind });
+  if (kind === 'magnet') for (const g of w.gems) g.all = true;
+  if (kind === 'recruits') growSquad(w, recruitsFor(w.wave));
+  if (kind === 'overdrive') {
+    p.rateMul = 2;
+    p.rateT = RATE_BUFF_SECONDS;
+  }
+  if (kind === 'nuke') {
+    emit(w, 'nuke', {});
+    for (const e of w.enemies.slice()) {
+      if (e.z > ROAD.spawnZ) continue;
+      hitEnemy(w, e, e.def.boss ? e.maxHp * 0.15 : e.maxHp + 1, { quiet: true });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- drafts
+
+function openDraft(w) {
+  w.pendingDrafts -= 1;
+  w.phase = 'draft';
+  w.draft = draftCards(w.rng, { upgrades: w.player.upgrades, weapon: w.player.weapon, wave: w.wave });
+  emit(w, 'draft', { level: w.level });
+}
+
+export function rerollDraft(w) {
+  if (w.phase !== 'draft' || w.rerolls <= 0) return false;
+  w.rerolls -= 1;
+  w.draft = draftCards(w.rng, { upgrades: w.player.upgrades, weapon: w.player.weapon, wave: w.wave });
+  return true;
+}
+
+export function chooseCard(w, index) {
+  if (w.phase !== 'draft' || !w.draft[index]) return null;
+  const card = w.draft[index];
+  const p = w.player;
+  if (card.id === 'evolve') {
+    p.weapon = { ...p.weapon, evolved: true };
+    emit(w, 'evolve', { weapon: p.weapon.id });
+  } else if (card.id === 'tuneup') {
+    p.weapon = { ...p.weapon, level: Math.min(MAX_WEAPON_LEVEL, p.weapon.level + 1) };
+  } else {
+    if (card.id === 'recruits') growSquad(w, recruitsFor(w.wave));
+    p.upgrades[card.id] = (p.upgrades[card.id] ?? 0) + 1;
+    w.stats = deriveStats(p.upgrades);
+    if (card.id === 'shield') p.shield = 1;
+  }
+  w.draft = null;
+  w.phase = 'playing';
+  // A breath of safety, so closing the draft never costs squad.
+  p.invuln = Math.max(p.invuln, 0.5);
+  emit(w, 'upgrade', { id: card.id });
+  if (w.pendingDrafts > 0) openDraft(w);
+  return card;
+}
+
+export function revive(w) {
+  if (w.phase !== 'over' || w.revives <= 0) return false;
+  w.revives -= 1;
+  w.phase = 'playing';
+  w.player.squad = Math.max(PLAYER.reviveSquad, Math.round(w.run.peakSquad * 0.35));
+  w.player.invuln = PLAYER.reviveInvuln;
+  w.orbs = [];
+  w.slams = [];
+  for (const e of w.enemies) if (!e.def.boss && e.z < 700) e.dead = true;
+  w.enemies = w.enemies.filter((e) => !e.dead);
+  emit(w, 'revive', {});
+  return true;
+}
+
+// ---------------------------------------------------------------- the step
+
+function stepPlayer(w, dt, input) {
+  const p = w.player;
+  p.targetX = clamp(input.targetX ?? p.targetX, -PLAYER.edge, PLAYER.edge);
+  const want = clamp((p.targetX - p.x) * PLAYER.follow, -PLAYER.maxSpeed, PLAYER.maxSpeed);
+  p.vx = want;
+  p.x += want * dt;
+  p.invuln = Math.max(0, p.invuln - dt);
+  if (p.rateT > 0) {
+    p.rateT -= dt;
+    if (p.rateT <= 0) {
+      p.rateT = 0;
+      p.rateMul = 1;
+    }
+  }
+  if (w.stats.regenEvery) {
+    p.regenT += dt;
+    if (p.regenT >= w.stats.regenEvery) {
+      p.regenT = 0;
+      growSquad(w, 1);
+      emit(w, 'regen', {});
+    }
+  }
+  if (w.stats.shieldEvery && !p.shield) {
+    p.shieldT += dt;
+    if (p.shieldT >= w.stats.shieldEvery) {
+      p.shield = 1;
+      p.shieldT = 0;
+      emit(w, 'shieldUp', {});
+    }
+  }
+}
+
+export function stepWorld(w, dt, input = {}) {
+  if (w.phase !== 'playing') return w;
+  w.time += dt;
+  w.distance += ROAD.scroll * dt;
+  stepPlayer(w, dt, input);
+  runScript(w, dt);
+  stepGates(w, dt);
+  fire(w, dt);
+  fireDrones(w, dt);
+  stepBullets(w, dt);
+  stepEnemies(w, dt);
+  if (w.phase === 'playing') stepHazards(w, dt);
+  if (w.phase === 'playing') stepLoot(w, dt);
+
+  if (w.combo > 0) {
+    w.comboT -= dt;
+    if (w.comboT <= 0) {
+      if (w.combo >= 10) emit(w, 'comboEnd', { combo: w.combo });
+      w.combo = 0;
+    }
+  }
+  w.enemies = w.enemies.filter((e) => !e.dead);
+  w.bullets = w.bullets.filter((b) => !b.dead);
+  w.gems = w.gems.filter((g) => !g.dead);
+  w.pickups = w.pickups.filter((k) => !k.dead);
+  w.orbs = w.orbs.filter((o) => !o.dead);
+  if (w.phase === 'playing' && w.pendingDrafts > 0) openDraft(w);
+  return w;
+}
+
+// The renderer takes events once per frame.
+export function drainEvents(w) {
+  const events = w.events;
+  w.events = [];
+  return events;
+}
+
+// One to three stars, for the summary screen.
+export function runStars(w) {
+  return w.wave >= 8 ? 3 : w.wave >= 4 ? 2 : 1;
+}

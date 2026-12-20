@@ -1,145 +1,94 @@
 <!DOCTYPE html>
-<html lang="en" data-layout="desktop">
-
+<html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#070314" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Shoot the red gates until they turn blue. Grow the squad. Pop the blobs." />
   <title>Lane Survivor</title>
-  <link rel="stylesheet" href="styles/main.css" />
-  <link rel="stylesheet" href="styles/modal.css" />
-  <link rel="stylesheet" href="styles/gameOver.css" />
-  <link rel="stylesheet" href="styles/runHistory.css" />
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preload" href="assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="styles/game.css" />
 </head>
+<body data-screen="title">
+  <canvas id="game" aria-label="Lane Survivor playfield"></canvas>
 
-<body>
-  <div id="app">
-    <header class="app-header">
-      <h1>Lane Survivor</h1>
-      <div class="header-controls">
-        <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙️</button>
-      </div>
-    </header>
-    <main class="game-layout">
-      <section class="game-panel">
-        <canvas id="game-canvas" aria-label="Lane Survivor playfield"></canvas>
-        <div class="hud" data-hud>
-          <div class="hud-card">
-            <span class="label">Score</span>
-            <span class="value" data-score>0</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">Health</span>
-            <span class="value" data-health>❤️❤️❤️❤️❤️</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">Survival</span>
-            <span class="value" data-timer>00:00</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">Level</span>
-            <span class="value" data-level>1</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">DPS</span>
-            <span class="value" data-dps>0</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">Difficulty</span>
-            <span class="value" data-difficulty>1.0x</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">Kills</span>
-            <span class="value" data-kills>0</span>
-          </div>
-          <div class="hud-card">
-            <span class="label">Passed</span>
-            <span class="value" data-passed>0</span>
-          </div>
-        </div>
-        <div id="combo-meter" class="combo-meter hidden">
-          <div class="combo-count" data-combo-count>0</div>
-          <div class="combo-label">COMBO</div>
-        </div>
-        <div class="touch-controls" data-touch-controls>
-          <button class="touch-button" data-action="move-left" aria-label="Move left">⟵</button>
-          <button class="touch-button" data-action="fire" aria-label="Fire">🔥</button>
-          <button class="touch-button" data-action="move-right" aria-label="Move right">⟶</button>
-          <button class="touch-button" data-action="restart" aria-label="Restart">↻</button>
-        </div>
-      </section>
-      <aside class="info-panel">
-        <article class="info-card history-panel" data-history>
-          <!-- Run history will be inserted here -->
-        </article>
-        <article class="info-card">
-          <h2>How to Play</h2>
-          <ul>
-            <li>Slide between four quantum lanes to dodge neon foes.</li>
-            <li>Tap anywhere or press space to unleash projectiles.</li>
-            <li>Leaks cost health — survive as long as you can.</li>
-            <li>Performance-tuned for 60 FPS on Raspberry Pi 2B.</li>
-          </ul>
-        </article>
-        <article class="info-card milestone-card">
-          <div class="milestone-title">Current Milestone · Playtest Sprint</div>
-          <div class="milestone-item">
-            <span>1</span>
-            <p>Deploy this static build to your Pi 2B or GitHub Pages and verify responsive layout on Android slabs and
-              foldables.</p>
-          </div>
-          <div class="milestone-item">
-            <span>2</span>
-            <p>Gather 10+ survival runs noting score, survival time, and perceived lag; log issues in
-              <code>docs/milestone-notes.md</code>.</p>
-          </div>
-          <div class="milestone-item">
-            <span>3</span>
-            <p>Prioritize next tweaks (balance, art, audio) based on playtest notes for the upcoming enhancement sprint.
-            </p>
-          </div>
-        </article>
-      </aside>
-    </main>
-    <footer>Ready for static hosting — copy to any web server or run <code>python -m http.server</code> locally.
-    </footer>
+  <div id="hud" class="field">
+    <div class="xp" role="img" aria-label="Experience"><div class="xp-fill" id="xpFill"></div><span class="xp-level" id="level">LV 1</span></div>
+    <div class="topbar">
+      <span class="wave" id="wave">WAVE 1</span>
+      <span class="score" id="score">0</span>
+      <span class="buttons">
+        <button type="button" id="muteBtn" class="icon" aria-label="Mute sound"></button>
+        <button type="button" id="pauseBtn" class="icon" aria-label="Pause"></button>
+      </span>
+    </div>
+    <div class="boss" id="boss" hidden><span id="bossName"></span><div class="boss-bar"><i id="bossLag"></i><b id="bossFill"></b></div></div>
+    <div class="combo" id="combo" hidden><span id="comboCount"></span><small id="comboMult"></small><i><b id="comboTime"></b></i></div>
+    <div class="banner" id="banner" aria-live="polite"></div>
+    <div class="chips"><span class="chip" id="weapon"></span><span class="chip buff" id="buff" hidden></span></div>
   </div>
+
+  <section id="title" class="screen">
+    <div class="panel">
+      <h1 class="logo"><span>LANE</span><span>SURVIVOR</span></h1>
+      <button type="button" id="playBtn" class="btn big green">PLAY</button>
+      <p class="how"><b class="red">RED</b> gates hurt. Shoot them until they turn <b class="blue">BLUE</b>.</p>
+      <p class="keys touch">Drag anywhere to slide</p>
+      <p class="keys mouse"><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> to slide, or drag</p>
+      <p class="best" id="titleBest" hidden></p>
+    </div>
+  </section>
+
+  <section id="draft" class="screen" role="dialog" aria-modal="true" aria-labelledby="draftTitle">
+    <div class="panel">
+      <h2 class="shout gold" id="draftTitle">LEVEL UP!</h2>
+      <div id="cards"></div>
+      <button type="button" id="rerollBtn" class="btn small ghost">REROLL</button>
+    </div>
+  </section>
+
+  <section id="pause" class="screen" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="panel">
+      <h2 class="shout" id="pauseTitle">PAUSED</h2>
+      <div id="build" class="build"></div>
+      <div class="toggles">
+        <button type="button" class="toggle" data-setting="sound" role="switch">Sound</button>
+        <button type="button" class="toggle" data-setting="shake" role="switch">Screen shake</button>
+        <button type="button" class="toggle" data-setting="numbers" role="switch">Damage numbers</button>
+      </div>
+      <button type="button" id="resumeBtn" class="btn big green">RESUME</button>
+      <button type="button" id="restartBtn" class="btn small ghost">RESTART RUN</button>
+    </div>
+  </section>
+
+  <section id="over" class="screen" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+    <div class="panel">
+      <h2 class="shout red" id="overTitle">SQUAD WIPED</h2>
+      <div class="stars" id="stars" role="img"></div>
+      <div class="final" id="finalScore">0</div>
+      <div class="ribbon" id="newBest" hidden>NEW BEST!</div>
+      <p class="taunt" id="taunt"></p>
+      <dl id="stats"></dl>
+      <button type="button" id="retryBtn" class="btn big green">RETRY</button>
+      <button type="button" id="reviveBtn" class="btn small goldbtn">REVIVE <small>watch a fake ad</small></button>
+    </div>
+  </section>
+
+  <section id="ad" class="screen" role="dialog" aria-modal="true" aria-label="Pretend advertisement">
+    <div class="panel">
+      <p class="ad-tag">PRETEND AD</p>
+      <div class="ad-blob" aria-hidden="true"></div>
+      <h2 class="shout">YOUR AD HERE</h2>
+      <p class="ad-copy">Nobody bought this slot.<br />Enjoy the blob.</p>
+      <div class="ad-count" id="adCount">3</div>
+    </div>
+  </section>
+
+  <noscript>Lane Survivor needs JavaScript.</noscript>
   <script type="module" src="src/main.js"></script>
-
-  <div id="upgradeModal" class="modal">
-    <div class="upgrade-panel">
-      <div class="upgrade-title">LEVEL UP!</div>
-      <div class="upgrade-subtitle">Choose your upgrade</div>
-      <div class="upgrade-options"></div>
-    </div>
-  </div>
-
-  <div id="settingsModal" class="modal">
-    <div class="settings-panel">
-      <div class="settings-title">⚙️ Settings</div>
-
-      <div class="setting-item">
-        <label class="setting-label">Auto-Collect XP</label>
-        <div class="setting-description">Automatically collect XP orbs from anywhere on screen</div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="autoCollectToggle">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="setting-item">
-        <label class="setting-label">Enemy Pass-Through Limit</label>
-        <div class="setting-description">How many enemies can pass through before game over (0 = instant death)</div>
-        <input type="number" id="passThroughLimit" class="number-input" min="0" max="500" value="100">
-        <span class="setting-value"> enemies allowed</span>
-      </div>
-
-      <button class="close-settings-btn" id="closeSettingsBtn">Close</button>
-    </div>
-  </div>
-
-  <div id="gameOverModal">
-    <!-- Game over content will be inserted here -->
-  </div>
 </body>
-
 </html>
