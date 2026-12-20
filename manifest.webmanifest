@@ -1,0 +1,10 @@
+{
+  "name": "Lane Survivor",
+  "short_name": "Lane Survivor",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#070314",
+  "theme_color": "#070314",
+  "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

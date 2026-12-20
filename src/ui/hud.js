@@ -1,79 +1,92 @@
-import { GAME_CONFIG } from '../config.js';
+import { COMBO, comboMultiplier, comboTier } from '../sim/config.js';
+import { weaponName, MAX_WEAPON_LEVEL } from '../sim/weapons.js';
+import { findBoss } from '../sim/world.js';
 
-export class HUDController {
-  constructor(root) {
-    this.root = root;
-    this.scoreEl = root.querySelector('[data-score]');
-    this.healthEl = root.querySelector('[data-health]');
-    this.timerEl = root.querySelector('[data-timer]');
-    this.levelEl = root.querySelector('[data-level]');
-    this.dpsEl = root.querySelector('[data-dps]');
-    this.difficultyEl = root.querySelector('[data-difficulty]');
-    this.killsEl = root.querySelector('[data-kills]');
-    this.passedEl = root.querySelector('[data-passed]');
+const $ = (id) => document.getElementById(id);
+export const formatNumber = (n) => Math.floor(n).toLocaleString('en-US');
+const BOSS_NAMES = { mini: 'BIG BLOB', mega: 'MEGA BLOB' };
 
-    // Combo UI (might be outside root if root is just .hud, but let's assume root is passed correctly or we query document)
-    // Actually HUDController root is `[data-hud]`. The combo meter is outside.
-    // I should probably pass the combo element or query it from document.
-    this.comboContainer = document.getElementById('combo-meter');
-    this.comboCountEl = document.querySelector('[data-combo-count]');
+export function createHud() {
+  const el = Object.fromEntries(
+    ['xpFill', 'level', 'wave', 'score', 'boss', 'bossName', 'bossFill', 'bossLag', 'combo', 'comboCount', 'comboMult', 'comboTime', 'banner', 'weapon', 'buff'].map((id) => [id, $(id)]),
+  );
+  // Only touch the DOM when a value changed. Layout work is the enemy of 60 FPS.
+  let cache = {};
+  const put = (key, value, write) => {
+    if (cache[key] === value) return;
+    cache[key] = value;
+    write(value);
+  };
+  let shownScore = 0;
+
+  function banner(textContent, cls = '') {
+    // Combo shouts never talk over a wave or boss banner.
+    if (cls.includes('small') && el.banner.querySelector('div:not(.small)')) return;
+    const div = document.createElement('div');
+    div.className = cls;
+    div.textContent = textContent;
+    el.banner.replaceChildren(div);
+    div.addEventListener('animationend', () => div.remove(), { once: true });
   }
 
-  update(state) {
-    if (this.scoreEl) {
-      this.scoreEl.textContent = Math.floor(state.score).toLocaleString();
-    }
-    if (this.healthEl) {
-      const health = state.player.health;
-      const max = GAME_CONFIG.player.maxHealth;
-      this.healthEl.textContent = `${'❤️'.repeat(health)}${'🖤'.repeat(
-        Math.max(0, max - health),
-      )}`;
-    }
-    if (this.timerEl) {
-      const seconds = Math.floor(state.elapsed / 1000);
-      const minutes = Math.floor(seconds / 60);
-      const remaining = seconds % 60;
-      this.timerEl.textContent = `${minutes.toString().padStart(2, '0')}:${remaining
-        .toString()
-        .padStart(2, '0')}`;
-    }
-    if (this.levelEl) {
-      this.levelEl.textContent = state.player?.level || 1;
-    }
-    if (this.dpsEl) {
-      this.dpsEl.textContent = Math.floor(state.dps || 0).toLocaleString();
-    }
-    if (this.difficultyEl) {
-      this.difficultyEl.textContent = `${(state.difficultyLevel || 1).toFixed(1)}x`;
-    }
-    if (this.killsEl) {
-      this.killsEl.textContent = (state.kills || 0).toLocaleString();
-    }
-    if (this.passedEl) {
-      this.passedEl.textContent = `${state.enemiesPassed || 0}/${state.settings?.passThroughLimit || 100}`;
-    }
+  return {
+    banner,
+    reset() {
+      cache = {};
+      shownScore = 0;
+      el.banner.replaceChildren();
+    },
+    update(w, dt) {
+      shownScore += (w.score - shownScore) * Math.min(1, dt * 14);
+      if (w.score - shownScore < 1) shownScore = w.score;
+      put('score', Math.floor(shownScore), (v) => { el.score.textContent = formatNumber(v); });
+      put('xp', Math.round((w.xp / w.xpNeed) * 200) / 200, (v) => { el.xpFill.style.transform = `scaleX(${Math.min(1, v)})`; });
+      put('level', w.level, (v) => { el.level.textContent = `LV ${v}`; });
+      put('wave', w.wave, (v) => { el.wave.textContent = `WAVE ${v}`; });
 
-    if (this.comboContainer && this.comboCountEl) {
-      const count = state.combo?.count || 0;
-      if (count > 1) {
-        this.comboContainer.classList.remove('hidden');
-        this.comboCountEl.textContent = count;
-
-        // Simple scale effect based on count (capped)
-        const scale = 1 + Math.min(0.5, count * 0.05);
-        this.comboCountEl.style.transform = `scale(${scale})`;
-
-        if (state.combo.isBoostActive) {
-          this.comboCountEl.style.color = '#ef4444'; // Red for boost
-          this.comboCountEl.style.textShadow = '0 0 30px rgba(239, 68, 68, 0.8)';
-        } else {
-          this.comboCountEl.style.color = '#fbbf24';
-          this.comboCountEl.style.textShadow = '0 0 20px rgba(251, 191, 36, 0.5)';
-        }
-      } else {
-        this.comboContainer.classList.add('hidden');
+      const boss = findBoss(w);
+      put('boss', boss?.type ?? '', (v) => { el.boss.hidden = !v; if (v) el.bossName.textContent = BOSS_NAMES[v]; });
+      if (boss) {
+        put('bossHp', Math.round(Math.max(0, boss.hp / boss.maxHp) * 300) / 300, (v) => {
+          el.bossFill.style.transform = el.bossLag.style.transform = `scaleX(${v})`;
+        });
       }
-    }
-  }
+
+      const show = w.combo >= 5;
+      put('comboOn', show, (v) => { el.combo.hidden = !v; });
+      if (show) {
+        put('combo', w.combo, (v) => {
+          el.comboCount.textContent = `×${v}`;
+          el.combo.dataset.tier = Math.max(0, comboTier(v));
+          el.comboCount.animate?.([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], 110);
+        });
+        put('comboMult', comboMultiplier(w.combo), (v) => { el.comboMult.textContent = v > 1 ? `${v}× SCORE` : 'COMBO'; });
+        put('comboTime', Math.round((w.comboT / w.stats.comboWindow) * 32) / 32, (v) => { el.comboTime.style.transform = `scaleX(${v})`; });
+      }
+
+      const p = w.player;
+      put('weapon', `${p.weapon.id}${p.weapon.level}${p.weapon.evolved}`, () => {
+        el.weapon.className = `chip${p.weapon.evolved ? ' evolved' : ''}`;
+        el.weapon.textContent = weaponName(p.weapon);
+        if (!p.weapon.evolved) {
+          const pips = document.createElement('em');
+          pips.textContent = '▮'.repeat(p.weapon.level) + '▯'.repeat(MAX_WEAPON_LEVEL - p.weapon.level);
+          el.weapon.append(pips);
+        }
+      });
+      put('buff', p.rateT > 0 && p.rateMul !== 1 ? `×${p.rateMul} FIRE RATE ${Math.ceil(p.rateT)}s` : '', (v) => {
+        el.buff.hidden = !v;
+        el.buff.textContent = v;
+        el.buff.classList.toggle('bad', p.rateMul < 1);
+      });
+    },
+    handle(e) {
+      if (e.type === 'wave') banner(`WAVE ${e.wave}`);
+      else if (e.type === 'bossSpawn') banner(`${BOSS_NAMES[e.boss]}!`, 'warn');
+      else if (e.type === 'bossDie') banner('BOSS POPPED!', 'gold');
+      else if (e.type === 'comboTier') banner(COMBO.tiers[e.tier].name, 'small gold');
+      else if (e.type === 'evolve') banner('EVOLVED!', 'gold');
+      else if (e.type === 'revive') banner('BACK FOR MORE!', 'small blue');
+    },
+  };
 }

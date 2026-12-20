@@ -1,16 +1,6 @@
-import { LaneSurvivorApp } from './app.js';
+import { createGame } from './app.js';
 
-window.addEventListener('DOMContentLoaded', () => {
-  const canvas = document.getElementById('game-canvas');
-  const hudRoot = document.querySelector('[data-hud]');
-  const controlsRoot = document.querySelector('[data-touch-controls]');
-  const historyRoot = document.querySelector('[data-history]');
-
-  if (!canvas || !hudRoot) {
-    console.error('Lane Survivor app failed to boot: missing DOM nodes.');
-    return;
-  }
-
-  const app = new LaneSurvivorApp({ canvas, hudRoot, controlsRoot, historyRoot });
-  window.laneSurvivor = app;
-});
+// Canvas text needs the font loaded before the first glyph is baked.
+const font = document.fonts?.load('64px "Lilita One"').catch(() => {}) ?? Promise.resolve();
+const timeout = new Promise((resolve) => setTimeout(resolve, 1500));
+Promise.race([font, timeout]).then(() => createGame(new URLSearchParams(location.search)));

@@ -1,67 +1,74 @@
 # Lane Survivor
 
-A neon-soaked lane-dodging survival shooter tuned for static hosting on low-power hardware like the Raspberry Pi 2B. The current codebase uses modern ES modules and a single `<canvas>` render path, while our design backlog aims to revive the stylish upgrade-driven experience from the early “lane-shooter-enhanced” build.
+The game from those mobile ads, except it exists. Slide your squad between lanes, shoot the **red** gates until they turn **blue**, and walk a small army into a wall of angry blobs.
 
-## ✨ Highlights
+<p>
+  <img src="docs/media/gate-flip.gif" width="260" alt="The squad shoots a red -8 gate until it becomes a blue +15 gate, then walks through it" />
+  <img src="docs/media/boss-kill.gif" width="260" alt="The squad beats the Mega Blob boss" />
+</p>
 
-- **Zero-build static app** – copy the repository to any web server and you’re up.
-- **Responsive HUD & controls** that pivot between desktop keyboards and touch overlays.
-- **Performance-first loop** tuned for 60 FPS on Raspberry Pi 2B hardware.
-- **Juice-ready particle & camera shake scaffolding** baked into the modular engine for fast visual iteration.
-- **Hands-free combat** with auto-fire volleys and lane-aware auto-aim tuned for tighter enemy hitboxes.
-- **Live power-up drops and burst waves** that push escalating, multi-lane enemy hordes.
-- **Restoration roadmap** aligned with the v0.2 “web artifact” commit: CRT glow, upgrade modals, analytics, and reactive UI panels.
+No build step, no runtime dependencies, no network calls after load. Plain ES modules and one `<canvas>`.
 
-## 🔁 Original Vision Recap (Commit `2ed446b`)
-
-- **Ultra neon presentation** – pixelated canvas with thick borders, glow trails, particle bursts, and CRT-inspired palettes.
-- **Diegetic HUD & modals** – health hearts, stat panels, upgrade draft modal, and animated game-over screen.
-- **Depth systems already proven** – XP orbs, multi-lane bullet spreads, enemy cohorts, passive/active upgrades, analytics logging, settings toggles.
-- **Session storytelling** – notifications, run summaries, and progress tracking baked into the UI.
-
-We are using those files as the creative north star while modernizing the architecture and responsive layout.
-
-## 🚀 Quick Start
+## Play
 
 ```bash
-# Serve locally
-python3 -m http.server 8000
-# → open http://localhost:8000 in your browser
+npm start
 ```
 
-To sync onto a Raspberry Pi 2B on your network:
+This prints one address for this computer and one for a phone on the same Wi-Fi. Any static file server works too, for example `python3 -m http.server`. Opening `index.html` straight from disk does not work, because browsers block modules on `file://`.
+
+| | Desktop | Phone |
+|---|---|---|
+| Slide | `←` `→` or `A` `D`: tap for one lane, hold to keep going. Mouse drag also works. | Drag anywhere, or flick for one lane |
+| Pick a card | `1` `2` `3`, or arrows and `Enter` | Tap |
+| Reroll | `R` | Tap |
+| Pause, mute | `Esc` or `P`, `M` | Buttons, top right |
+| Retry | `Space`, `Enter` or `R` | Tap |
+
+Firing is automatic.
+
+## How it works
+
+- **The squad is your health and your firepower.** Every bite costs soldiers. Zero soldiers ends the run.
+- **Gates come in pairs.** Your shots raise a gate's value, but a gate soaks up fire until it is maxed, so you choose between feeding the gate and thinning the horde behind it.
+- **Guns**: blaster, spread shot, laser beam, rockets. Take a gun to level 4, own its matching card, and the next draft offers its evolution.
+- **Bosses** arrive on waves 2, 4 and 5 of every five. Red lanes are about to hurt.
+- **Crates** hold a magnet, nuke, overdrive or recruits. **Barrels** explode, ideally near someone else.
+- **Combos** multiply score up to 10×.
+
+## Code
+
+| Path | What it holds |
+|---|---|
+| `src/sim/` | All the rules, as plain data and functions. No DOM, no clock, no `Math.random`. |
+| `src/render/` | Camera, baked sprites, particles, text. Reads the world, never changes it. |
+| `src/audio/` | Synthesised effects and music. |
+| `src/ui/` | Input, HUD, screens, saved settings. |
+| `src/app.js` | Connects them: the frame loop, hitstop, slow motion, screen flow. |
+
+The sim advances in fixed 1/120 s steps from a seeded random generator, so a seed and a list of inputs always replay the same run. Balance numbers live in `src/sim/config.js`, `weapons.js`, `upgrades.js`, `gates.js` and `waves.js`.
+
+## Check a change
 
 ```bash
-rsync -avz ./ user@raspberrypi.local:~/lane-survivor/
+npm test              # rules, determinism and balance, no browser
+npm run balance       # how far idle, casual, decent and sharp bots get
 ```
 
-Then point an Android phone or tablet at `http://raspberrypi.local:8000` (replace host/port as needed).
+These need `npm install` and, the first time, `npx playwright install chromium`:
 
-## 🕹️ Controls
+```bash
+npm run smoke         # plays the real page with real key and touch events
+npm run perf          # frame pacing with 110+ enemies on screen
+npm run capture       # regenerates docs/media (GIFs need ffmpeg)
+```
 
-- **Desktop:** Arrow / A·D to move, Space / Enter to fire, R to restart.
-- **Touch:** Use the on-screen buttons or tap space on a connected keyboard.
+Add `?seed=7` to the address to fix a run and `?bot=1` to watch the bot play it.
 
-## 🛠️ Restoration Roadmap Touchpoints
+## More
 
-- Phase 0: Port neon canvas treatments and HUD panels from `lane-shooter-enhanced.html` into the module renderer.
-- Phase 1: Reintroduce upgrade drafting, notifications, and end-of-run summaries using the new HUD controller.
-- Phase 2: Restore the analytics + settings surfaces, then iterate on fresh upgrade ideas to push beyond the original build.
-- Phase 3: Ship a combined responsive + neon build, log new playtest data, and iterate on balance.
+- [DEPLOYMENT.md](DEPLOYMENT.md): Firebase Hosting. A push to `main` goes live.
+- [ux-concepts/mon-47-reboot](ux-concepts/mon-47-reboot): the concept art this version was built toward.
+- [docs/legacy](docs/legacy): the original October 2025 single-file prototype, kept for old times' sake.
 
-Details for each phase live in the docs listed below.
-
-## 📚 Documentation Map
-
-- [`docs/PROJECT_ROADMAP.md`](docs/PROJECT_ROADMAP.md) – macro roadmap with restoration milestones.
-- [`docs/QUICK_START.md`](docs/QUICK_START.md) – module structure plus migration notes from the single-file build.
-- [`docs/HEALTH_SYSTEM_GUIDE.md`](docs/HEALTH_SYSTEM_GUIDE.md) – copy/paste guide to reinstating the health + i-frame system.
-- [`docs/milestone-notes.md`](docs/milestone-notes.md) – playtest log template and sprint checklists.
-
-## 🎯 Current Milestone – Playtest Sprint
-
-1. Deploy the static build to Pi 2B or GitHub Pages and verify the adaptive layout on slabs and foldables.
-2. Recreate the neon HUD shell, upgrade modal, and notifications; validate on desktop + touch.
-3. Record at least ten survival runs (score, time, perceived lag) inside `docs/milestone-notes.md`.
-
-Share findings in `docs/milestone-notes.md` before the next check-in to keep the restoration roadmap on track.
+MIT licensed. The font is [Lilita One](assets/fonts/LILITA-ONE-OFL.txt), under the SIL Open Font License.

@@ -7,7 +7,7 @@ This guide provides instructions on how to deploy the Lane Survivor game to `lan
 The project is configured to be hosted at the root of the site.
 
 ### Build Script
-A build script (`scripts/build.js`) is provided to prepare the files for deployment. It creates a `dist` directory containing the game files.
+A build script (`scripts/build.js`) is provided to prepare the files for deployment. It copies the game files into `dist/`, which is generated and not committed.
 
 To run the build locally:
 ```bash

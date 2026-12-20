@@ -1,196 +1,296 @@
-import { GAME_CONFIG } from './config.js';
-import { GameState } from './game/state.js';
-import { Player } from './game/player.js';
-import { EnemySpawner } from './game/enemy.js';
-import { Renderer } from './game/renderer.js';
-import { GameEngine } from './game/engine.js';
-import { InputManager } from './game/input.js';
-import { HUDController } from './ui/hud.js';
-import { ResponsiveLayout } from './ui/responsive.js';
-import { ParticleSystem } from './systems/particles.js';
-import { ForceField } from './physics/forces.js';
-import { PowerUpManager } from './game/powerup.js';
-import { XPManager } from './game/xp.js';
-import { UpgradeManager } from './game/upgrades.js';
-import { UpgradeModal } from './ui/upgradeModal.js';
-import { SettingsModal } from './ui/settingsModal.js';
-import { GameOverModal } from './ui/gameOverModal.js';
-import { RunHistory } from './systems/runHistory.js';
-import { RunHistoryPanel } from './ui/runHistoryPanel.js';
-import { AbilityManager } from './systems/abilities.js';
+import { STEP } from './sim/config.js';
+import { createWorld, stepWorld, drainEvents, chooseCard, rerollDraft, revive } from './sim/world.js';
+import { createPilot, botPick } from './sim/bot.js';
+import { createRenderer } from './render/renderer.js';
+import { createAudio } from './audio/audio.js';
+import { createInput } from './ui/input.js';
+import { createHud } from './ui/hud.js';
+import { createScreens } from './ui/screens.js';
+import { loadSave, writeSave, recordRun } from './ui/storage.js';
 
-export class LaneSurvivorApp {
-  constructor({ canvas, hudRoot, controlsRoot, historyRoot }) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+const $ = (id) => document.getElementById(id);
 
-    this.state = new GameState();
-    this.player = new Player(this.state);
-    this.spawner = new EnemySpawner(this.state);
+// Freeze frames and slow motion live here, outside the sim, so they can never
+// change the outcome of a run. [seconds frozen, slow-mo seconds, slow-mo speed]
+const IMPACT = {
+  bossDie: [0.16, 1.0, 0.3], nuke: [0.1, 0.4, 0.5], evolve: [0.12, 0, 1],
+  slam: [0.05, 0, 1], over: [0.2, 1.1, 0.25], levelUp: [0, 0.34, 0.35],
+};
 
-    this.metrics = this.computeMetrics();
-    this.renderer = new Renderer(this.ctx, this.metrics);
+// URL switches, for testing: ?seed=7 fixes the run, ?bot=1 plays it.
+export function createGame(params) {
+  const save = loadSave(undefined, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const canvas = $('game');
+  const renderer = createRenderer(canvas);
+  const audio = createAudio({ muted: !save.settings.sound });
+  const input = createInput(canvas, { dragToWorld: (px) => renderer.view.dragToWorld(px) });
+  const hud = createHud();
+  const screens = createScreens({ audio, onPick: pick });
 
-    this.hud = new HUDController(hudRoot);
-    this.responsive = new ResponsiveLayout(document.documentElement);
-    this.particles = new ParticleSystem();
-    this.forces = new ForceField();
-    this.abilityManager = new AbilityManager(this.state, this.particles);
-    this.powerUps = new PowerUpManager({
-      state: this.state,
-      particles: this.particles,
-      abilityManager: this.abilityManager,
+  const fixedSeed = params.has('seed') ? Number(params.get('seed')) || 1 : null;
+  const autopilot = params.get('bot') === '1';
+  const newSeed = () => fixedSeed ?? (Math.random() * 2 ** 32) >>> 0;
+
+  let world = createWorld({ seed: newSeed() });
+  let mode = 'title'; // title | play | draft | pause | over | ad
+  let acc = 0;
+  let freeze = 0;
+  let slow = { t: 0, speed: 1 };
+  let modalReadyAt = 0;
+  let pilot = createPilot();
+  let bestBefore = save.best; // the record this run has to beat
+  let pending = 0; // a delayed screen change, cancelled when a new run starts
+
+  const later = (ms, fn) => {
+    clearTimeout(pending);
+    pending = setTimeout(fn, ms);
+  };
+  function go(next) {
+    mode = next;
+    screens.show(next);
+  }
+
+  function applySettings() {
+    renderer.opts.shake = save.settings.shake ? 1 : 0;
+    renderer.opts.numbers = save.settings.numbers;
+    audio.setMuted(!save.settings.sound);
+    screens.settings(save.settings);
+  }
+  function toggle(key) {
+    save.settings[key] = !save.settings[key];
+    applySettings();
+    writeSave(save);
+    audio.click();
+  }
+
+  function startRun() {
+    clearTimeout(pending);
+    screens.stopCounting();
+    world = createWorld({ seed: newSeed() });
+    pilot = createPilot();
+    bestBefore = save.best;
+    acc = freeze = 0;
+    slow = { t: 0, speed: 1 };
+    input.reset();
+    renderer.reset();
+    hud.reset();
+    audio.setMusic(true);
+    document.activeElement?.blur();
+    go('play');
+  }
+
+  // ------------------------------------------------------------- drafts
+
+  function openDraft() {
+    input.release();
+    screens.draft(world);
+    go('draft');
+    // Long enough that a thumb mid-drag cannot pick a card by accident.
+    modalReadyAt = performance.now() + 380;
+  }
+  function pick(index) {
+    if (mode !== 'draft' || performance.now() < modalReadyAt || !world.draft?.[index]) return;
+    modalReadyAt = Infinity;
+    screens.markPicked(index);
+    later(230, () => {
+      chooseCard(world, index);
+      document.activeElement?.blur();
+      dispatch();
+      if (world.phase === 'draft') openDraft();
+      else go('play');
     });
-    this.xpManager = new XPManager(this.state);
+  }
+  function reroll() {
+    if (mode !== 'draft' || performance.now() < modalReadyAt || !rerollDraft(world)) return;
+    audio.click();
+    openDraft();
+  }
 
-    this.upgradeManager = new UpgradeManager(this.state);
-    this.upgradeModal = new UpgradeModal(
-      document.getElementById('upgradeModal'),
-      (key) => this.engine.applyUpgrade(key)
-    );
+  // ------------------------------------------------------------- run end
 
-    this.settingsModal = new SettingsModal(
-      document.getElementById('settingsModal'),
-      this.state
-    );
-    document.getElementById('settingsBtn').addEventListener('click', () => {
-      this.settingsModal.show();
+  function endRun() {
+    audio.setMusic(false);
+    // Saved at once, so closing the tab on the summary cannot lose a record.
+    recordRun(save, { score: world.score, wave: world.wave });
+    writeSave(save);
+    later(1150, () => {
+      screens.over(world, { isBest: world.score > bestBefore });
+      go('over');
+      modalReadyAt = performance.now() + 350;
     });
-
-    // Game Over Modal and Run History
-    this.gameOverModal = new GameOverModal(document.getElementById('gameOverModal'));
-    this.gameOverModal.setRestartHandler(() => this.restart());
-    this.runHistory = new RunHistory();
-    this.runHistoryPanel = new RunHistoryPanel(historyRoot);
-    this.runHistoryPanel.setClearHandler(() => {
-      this.runHistory.clear();
-      this.runHistoryPanel.update(this.runHistory);
+  }
+  function retry() {
+    if (mode !== 'over' || performance.now() < modalReadyAt) return;
+    audio.click();
+    startRun();
+  }
+  function watchAd() {
+    if (mode !== 'over' || world.revives <= 0) return;
+    screens.stopCounting();
+    audio.click();
+    go('ad');
+    screens.ad(3, () => {
+      if (mode !== 'ad') return;
+      revive(world);
+      audio.setMusic(true);
+      go('play');
+      dispatch();
     });
-    this.runHistoryPanel.update(this.runHistory);
-
-    this.engine = new GameEngine({
-      state: this.state,
-      player: this.player,
-      spawner: this.spawner,
-      renderer: this.renderer,
-      particles: this.particles,
-      forces: this.forces,
-      powerUps: this.powerUps,
-      xpManager: this.xpManager,
-      upgradeManager: this.upgradeManager,
-      upgradeModal: this.upgradeModal,
-      abilityManager: this.abilityManager,
-      autoFire: true,
-      onFire: () => this.performFire(),
-      onTick: (state) => this.onTick(state),
-      onGameOver: (state) => this.onGameOver(state),
-    });
-
-    this.input = new InputManager(document);
-    this.input.setHandlers({
-      move: (direction) => this.player.move(direction),
-      fire: () => this.handleFire(),
-      restart: () => this.restart(),
-      ability1: () => this.abilityManager.activate('lane-clear'),
-      ability2: () => this.abilityManager.activate('side-blast'),
-    });
-    this.input.attach();
-    this.input.bindTouchControls(controlsRoot);
-
-    window.addEventListener('resize', () => this.handleResize());
-    this.handleResize();
-    this.hud.update(this.state);
-    this.engine.start();
   }
 
-  computeMetrics() {
-    const container = this.canvas.parentElement;
-    const width = container.clientWidth || window.innerWidth;
-    // Use full available height from the container (which is now flexed)
-    const height = container.clientHeight || window.innerHeight;
-    const dpr = window.devicePixelRatio || 1;
-
-    this.canvas.width = Math.floor(width * dpr);
-    this.canvas.height = Math.floor(height * dpr);
-    this.canvas.style.width = `${width}px`;
-    this.canvas.style.height = `${height}px`;
-
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const widthUnits = GAME_CONFIG.canvasPadding * 2 + GAME_CONFIG.lanes * GAME_CONFIG.laneWidth;
-    const heightUnits = GAME_CONFIG.canvasPadding * 2 + GAME_CONFIG.playfieldHeight;
-    const scale = Math.min(width / widthUnits, height / heightUnits);
-    const offsetX = (width - widthUnits * scale) / 2;
-    const offsetY = (height - heightUnits * scale) / 2;
-
-    return {
-      pixelWidth: width,
-      pixelHeight: height,
-      scale,
-      offsetX,
-      offsetY,
-      topY: offsetY + GAME_CONFIG.canvasPadding * scale,
-      bottomY: offsetY + (GAME_CONFIG.canvasPadding + GAME_CONFIG.playfieldHeight) * scale,
-      playfieldHeight: GAME_CONFIG.playfieldHeight,
-      bottomPadding: GAME_CONFIG.canvasPadding,
-      laneX: (lane) => GAME_CONFIG.canvasPadding + lane * GAME_CONFIG.laneWidth,
-      laneCenter: (lane, offset = 0) =>
-        GAME_CONFIG.canvasPadding + (lane + 0.5 + offset) * GAME_CONFIG.laneWidth,
-    };
+  function pause() {
+    if (mode !== 'play' || world.phase === 'over') return;
+    input.release();
+    screens.pause(world, save.settings);
+    go('pause');
+  }
+  function resume() {
+    if (mode !== 'pause') return;
+    document.activeElement?.blur();
+    go('play');
   }
 
-  // Dynamically resize the game canvas and UI elements to fit the viewport.
-  handleResize() {
-    this.metrics = this.computeMetrics();
-    this.renderer.setMetrics(this.metrics);
+  // ------------------------------------------------------------- events
+
+  function dispatch() {
+    const live = mode !== 'title';
+    for (const e of drainEvents(world)) {
+      renderer.handle(e, world);
+      if (!live) continue;
+      audio.handle(e, world);
+      hud.handle(e);
+      const hit = IMPACT[e.type];
+      if (hit) {
+        freeze = Math.max(freeze, hit[0]);
+        if (hit[1]) slow = { t: hit[1], speed: hit[2] };
+      } else if (e.type === 'kill' && e.r > 30) {
+        freeze = Math.max(freeze, 0.045);
+      }
+      if (e.type === 'over') endRun();
+      if (e.type === 'draft') later(330, openDraft);
+    }
   }
 
-  onTick(state) {
-    this.hud.update(state);
+  // ------------------------------------------------------------- loop
+
+  function advance(dt) {
+    if (mode !== 'play' && mode !== 'title') return;
+    if (freeze > 0) { freeze -= dt; return; }
+    let speed = 1;
+    if (slow.t > 0) { slow.t -= dt; speed = slow.speed; }
+    acc += dt * speed;
+    const byBot = mode === 'title' || autopilot;
+    const targetX = input.step(dt);
+    while (acc >= STEP) {
+      acc -= STEP;
+      stepWorld(world, STEP, { targetX: byBot ? pilot(world) : targetX });
+    }
+    if (mode === 'title') {
+      // The bot plays behind the title and never shows a menu.
+      if (world.phase === 'draft') chooseCard(world, botPick(world));
+      if (world.phase === 'over') {
+        world = createWorld({ seed: newSeed() });
+        pilot = createPilot();
+        renderer.reset();
+      }
+    }
+    dispatch();
   }
 
-  onGameOver(state) {
-    // Save run to history
-    this.runHistory.saveRun(state);
-    this.runHistoryPanel.update(this.runHistory);
-
-    // Show game over modal
-    this.gameOverModal.show(state);
+  // Drops render resolution if a device cannot hold 60 FPS.
+  const pace = { sum: 0, n: 0 };
+  function govern(ms) {
+    if (mode !== 'play' || ms > 120) return;
+    pace.sum += ms;
+    if (++pace.n < 90) return;
+    if (pace.sum / pace.n > 20.5) renderer.lowerQuality();
+    pace.sum = pace.n = 0;
   }
 
-  restart() {
-    this.gameOverModal.hide();
-    this.state.reset();
-    this.particles.clear();
-    this.forces.reset();
-    this.spawner.spawnInterval = GAME_CONFIG.enemy.spawnInterval;
-    this.engine.lastTime = performance.now();
-    this.engine.gameOverTriggered = false; // Reset the flag
-    this.hud.update(this.state);
-    this.engine.start();
+  let prev = performance.now();
+  function frame(now) {
+    const ms = now - prev;
+    prev = now;
+    const dt = Math.min(0.05, ms / 1000);
+    renderer.resize();
+    advance(dt);
+    renderer.draw(world, mode === 'pause' || mode === 'draft' || mode === 'ad' ? 0 : dt);
+    if (mode !== 'title') hud.update(world, dt);
+    if (mode === 'play' || mode === 'draft') audio.tick();
+    if (autopilot && mode === 'draft') pick(botPick(world));
+    govern(ms);
+    requestAnimationFrame(frame);
   }
 
-  handleFire() {
-    this.performFire();
-  }
+  // ------------------------------------------------------------- wiring
 
-  performFire() {
-    const result = this.player.fire();
-    if (!result) return;
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, audio.unlock, { passive: true });
+  $('playBtn').addEventListener('click', startRun);
+  $('pauseBtn').addEventListener('click', pause);
+  $('muteBtn').addEventListener('click', (e) => { toggle('sound'); e.currentTarget.blur(); });
+  $('resumeBtn').addEventListener('click', resume);
+  $('restartBtn').addEventListener('click', startRun);
+  $('retryBtn').addEventListener('click', retry);
+  $('reviveBtn').addEventListener('click', watchAd);
+  $('rerollBtn').addEventListener('click', reroll);
+  for (const t of document.querySelectorAll('[data-setting]')) t.addEventListener('click', () => toggle(t.dataset.setting));
 
-    const { lane, muzzleY } = result;
-    const playerState = this.state.player;
-    const laneProgress = playerState.laneProgress || 0;
-    const laneCenter =
-      GAME_CONFIG.canvasPadding +
-      (lane + laneProgress + 0.5) * GAME_CONFIG.laneWidth;
+  addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const confirm = e.code === 'Space' || e.code === 'Enter';
+    if (e.code === 'KeyM' && !e.repeat) return toggle('sound');
+    if (mode === 'play') {
+      if (input.keyDown(e.code, e.repeat)) e.preventDefault();
+      else if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) pause();
+      return;
+    }
+    if (e.repeat) return;
+    const onButton = document.activeElement?.tagName === 'BUTTON';
+    if (mode === 'title' && confirm && !onButton) { e.preventDefault(); startRun(); }
+    else if (mode === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) resume();
+    else if (mode === 'over' && (e.code === 'KeyR' || (confirm && !onButton))) { e.preventDefault(); retry(); }
+    else if (mode === 'draft') {
+      const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+      if (n >= 0) pick(n);
+      else if (e.code === 'KeyR') reroll();
+      else if (performance.now() >= modalReadyAt) {
+        if (e.code === 'ArrowDown' || e.code === 'ArrowRight') screens.moveFocus(1);
+        if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') screens.moveFocus(-1);
+      }
+    }
+  });
+  addEventListener('keyup', (e) => input.keyUp(e.code));
+  addEventListener('blur', () => { input.release(); pause(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { pause(); audio.suspend(); } else audio.resume();
+  });
 
-    this.particles.emitBurst({
-      x: laneCenter,
-      y: muzzleY,
-      ...GAME_CONFIG.effects.playerFire,
-    });
+  renderer.resize();
+  applySettings();
+  screens.title(save);
+  go('title');
+  if (autopilot) startRun();
+  requestAnimationFrame(frame);
 
-    this.forces.addShake(GAME_CONFIG.effects.playerFireShake);
-  }
+  // Handle for the screenshot and smoke-test scripts.
+  window.__lane = {
+    get world() { return world; },
+    get mode() { return mode; },
+    renderer, audio,
+    // Restarts the seed and lets the bot play at full speed until
+    // `until(world)` is true. Same seed, same moment, every time.
+    fastForward(until, maxSeconds = 900) {
+      world = createWorld({ seed: newSeed() });
+      pilot = createPilot();
+      while (world.phase !== 'over' && world.time < maxSeconds && !until(world)) {
+        if (world.phase === 'draft') chooseCard(world, botPick(world));
+        stepWorld(world, STEP, { targetX: pilot(world) });
+        world.events.length = 0;
+      }
+      clearTimeout(pending);
+      renderer.reset();
+      hud.reset();
+      return until(world);
+    },
+  };
 }
