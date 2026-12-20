@@ -2,6 +2,8 @@
 
 The game from those mobile ads, except it exists. Slide your squad between lanes, shoot the **red** gates until they turn **blue**, and walk a small army into a wall of angry blobs.
 
+**[Play it at lane-survivor.web.app](https://lane-survivor.web.app)**
+
 <p>
   <img src="docs/media/recruit.gif" width="240" alt="The squad shoots a red recruit gate until a mech signs up" />
   <img src="docs/media/city-losing.gif" width="240" alt="Losing: a kaiju eats a tower, an octopus hugs another and UFOs steal a cow and a taxi" />
