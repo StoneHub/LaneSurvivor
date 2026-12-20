@@ -130,7 +130,7 @@ export function createGame(params) {
     screens.stopCounting();
     audio.click();
     go('ad');
-    screens.ad(3, () => {
+    screens.ad(world, 3, () => {
       if (mode !== 'ad') return;
       revive(world);
       audio.setMusic(true);
@@ -235,6 +235,7 @@ export function createGame(params) {
   $('retryBtn').addEventListener('click', retry);
   $('reviveBtn').addEventListener('click', watchAd);
   $('rerollBtn').addEventListener('click', reroll);
+  $('adClose').addEventListener('click', () => { screens.dodge(); audio.click(); });
   for (const t of document.querySelectorAll('[data-setting]')) t.addEventListener('click', () => toggle(t.dataset.setting));
 
   addEventListener('keydown', (e) => {

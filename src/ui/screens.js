@@ -12,8 +12,25 @@ const TAUNTS = {
   tnt: 'That barrel said exactly what it was.',
   runner: 'The orange ones are fast. Now you know.',
   brute: 'Shoot the large angry one first.',
-  default: '99% of players cannot pass this level.',
 };
+// For the ends that teach nothing.
+const ADVICE = [
+  '99% of players cannot pass this level.',
+  'The ad player loses on purpose. You?',
+  'In the ad, they pick the red gate too.',
+  'We balanced this. It was not the balance.',
+  'An ad just stole this footage.',
+];
+const ADS = [
+  ['YOUR AD HERE', 'Nobody bought this slot.\nEnjoy the blob.'],
+  ['PULL THE PIN!', 'There is no pin.\nThere was never a pin.'],
+  ['ONLY 1% CAN PASS', 'Pass what?\nThe ad never says.'],
+  ['REAL GAMEPLAY', 'This blob is in the game.\nOther ads cannot say that.'],
+  ['INSTALL NOW!', 'It is a web page.\nYou already did it.'],
+  ['LVL 1 → LVL 99', 'Same blob.\nWe gave it a bigger number.'],
+];
+// Goes by the run, so the same run always tells the same joke.
+const pickFor = (w, list) => list[w.run.kills % list.length];
 
 const node = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -85,7 +102,7 @@ export function createScreens({ audio, onPick }) {
 
     over(w, { isBest }) {
       const stars = runStars(w);
-      $('taunt').textContent = TAUNTS[w.cause] ?? TAUNTS.default;
+      $('taunt').textContent = TAUNTS[w.cause] ?? pickFor(w, ADVICE);
       $('newBest').hidden = true;
       $('reviveBtn').hidden = w.revives <= 0;
       $('stars').setAttribute('aria-label', `${stars} of 3 stars`);
@@ -122,8 +139,17 @@ export function createScreens({ audio, onPick }) {
     },
     stopCounting() { cancelAnimationFrame(countTimer); },
 
-    ad(seconds, done) {
+    // The close button does what close buttons in ads do.
+    dodge() {
+      $('adBar').classList.toggle('dodged');
+      $('adTag').textContent = 'NICE TRY';
+    },
+
+    ad(w, seconds, done) {
       let left = seconds;
+      [$('adHead').textContent, $('adCopy').textContent] = pickFor(w, ADS);
+      $('adTag').textContent = 'PRETEND AD';
+      $('adBar').classList.remove('dodged');
       $('adCount').textContent = left;
       const timer = setInterval(() => {
         left -= 1;

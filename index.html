@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#070314" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Shoot the red gates until they turn blue. Recruit a squad. Pop the blobs. Save the city." />
+  <meta name="description" content="The game you see in the ads, except it's real and it's balanced. Shoot the red gates until they turn blue, recruit a squad, pop the blobs." />
   <title>Lane Survivor</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -36,6 +36,7 @@
   <section id="title" class="screen">
     <div class="panel">
       <h1 class="logo"><span>LANE</span><span>SURVIVOR</span></h1>
+      <p class="pitch">The game from the ads.<br />But real. And balanced.</p>
       <button type="button" id="playBtn" class="btn big green">PLAY</button>
       <p class="how"><b class="red">RED</b> gates hurt. Shoot them until they turn <b class="blue">BLUE</b>.</p>
       <p class="keys touch">Drag anywhere to slide</p>
@@ -82,10 +83,13 @@
 
   <section id="ad" class="screen" role="dialog" aria-modal="true" aria-label="Pretend advertisement">
     <div class="panel">
-      <p class="ad-tag">PRETEND AD</p>
+      <div class="ad-bar" id="adBar">
+        <button type="button" class="ad-close" id="adClose" aria-label="Close ad"><span>×</span></button>
+        <p class="ad-tag" id="adTag" aria-live="polite">PRETEND AD</p>
+      </div>
       <div class="ad-blob" aria-hidden="true"></div>
-      <h2 class="shout">YOUR AD HERE</h2>
-      <p class="ad-copy">Nobody bought this slot.<br />Enjoy the blob.</p>
+      <h2 class="shout" id="adHead"></h2>
+      <p class="ad-copy" id="adCopy"></p>
       <div class="ad-count" id="adCount">3</div>
     </div>
   </section>
