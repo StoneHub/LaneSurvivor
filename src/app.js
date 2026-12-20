@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 // change the outcome of a run. [seconds frozen, slow-mo seconds, slow-mo speed]
 const IMPACT = {
   bossDie: [0.16, 1.0, 0.3], nuke: [0.1, 0.4, 0.5], evolve: [0.12, 0, 1],
-  slam: [0.05, 0, 1], over: [0.2, 1.1, 0.25], levelUp: [0, 0.34, 0.35],
+  slam: [0.05, 0, 1], vaultCrack: [0.035, 0, 1], over: [0.2, 1.1, 0.25], levelUp: [0, 0.34, 0.35],
 };
 
 // URL switches, for testing: ?seed=7 fixes the run, ?bot=1 plays it.

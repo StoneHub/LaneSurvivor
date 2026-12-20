@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createWorld, stepWorld, spawnEnemy, hurtSquad, chooseCard, rerollDraft, revive, usePickup, bulletHits, drainEvents, explode,
+  createWorld, stepWorld, spawnEnemy, spawnSideGate, hurtSquad, chooseCard, rerollDraft, revive, usePickup, bulletHits, drainEvents, explode,
 } from '../src/sim/world.js';
 import { createGate } from '../src/sim/gates.js';
 import { createPilot, botPick } from '../src/sim/bot.js';
@@ -169,6 +169,88 @@ test('a fire-rate gate is a timed buff', () => {
   assert.equal(w.player.rateMul, 2);
   run(w, 10, { targetX: -100 });
   assert.equal(w.player.rateMul, 1);
+});
+
+test('armored side vaults eat bullets until cracked, then shield nothing and pay out in their lane', () => {
+  const w = quiet();
+  w.player.x = laneCenter(3);
+  w.player.fireT = 0;
+  const vault = spawnSideGate(w, {
+    style: 'vault', lane: 3, z: 450, armor: 80, gold: true,
+    gate: createGate({ kind: 'add', start: 15, perSecond: 0, max: 15 }),
+  });
+  const behind = spawnEnemy(w, 'brute', laneCenter(3), 750);
+  // While armored, bullets chew the vault and cannot hit the brute behind it.
+  run(w, 0.7, { targetX: laneCenter(3) });
+  assert.ok(vault.armor < 80 && vault.armor > 0, `armor ${vault.armor}`);
+  assert.equal(behind.hp, behind.maxHp);
+
+  // Keep firing until the vault cracks and reaches the squad.
+  run(w, 3.2, { targetX: laneCenter(3) });
+  assert.equal(vault.armor, 0);
+  assert.equal(w.events.filter((e) => e.type === 'vaultCrack').length, 1);
+  assert.ok(behind.hp < behind.maxHp, 'once cracked, bullets pass through to enemies behind');
+  assert.equal(w.player.squad, PLAYER.startSquad + 15);
+});
+
+test('unbroken sealed vaults grant nothing, and standing in another lane skips side gates', () => {
+  const sealed = disarm(quiet());
+  sealed.player.x = laneCenter(0);
+  spawnSideGate(sealed, {
+    style: 'vault', lane: 0, z: 60, armor: 90,
+    gate: createGate({ kind: 'add', start: 20, perSecond: 0, max: 20 }),
+  });
+  run(sealed, 1, { targetX: laneCenter(0) });
+  assert.equal(sealed.player.squad, PLAYER.startSquad);
+  const pass = sealed.events.find((e) => e.type === 'sideGatePass');
+  assert.equal(pass?.opened, false);
+
+  const missed = disarm(quiet());
+  missed.player.x = laneCenter(1);
+  spawnSideGate(missed, {
+    style: 'vault', lane: 0, z: 60, armor: 0,
+    gate: createGate({ kind: 'add', start: 20, perSecond: 0, max: 20 }),
+  });
+  run(missed, 1, { targetX: laneCenter(1) });
+  assert.equal(missed.player.squad, PLAYER.startSquad);
+  assert.equal(missed.events.filter((e) => e.type === 'sideGatePass').length, 0);
+});
+
+test('laser beams chew through armored side vaults', () => {
+  const w = quiet();
+  w.player.weapon = { id: 'laser', level: 2, evolved: false };
+  w.player.x = laneCenter(0);
+  const vault = spawnSideGate(w, {
+    style: 'vault', lane: 0, z: 500, armor: 70,
+    gate: createGate({ kind: 'pickup', pickup: 'overdrive' }),
+  });
+  run(w, 2, { targetX: laneCenter(0) });
+  assert.equal(vault.armor, 0);
+  assert.equal(w.events.filter((e) => e.type === 'vaultCrack').length, 1);
+});
+
+test('conveyor chain gates upgrade under fire and stack squad rapidly down one lane', () => {
+  const w = quiet();
+  w.player.x = laneCenter(0);
+  for (let i = 0; i < 5; i++) {
+    spawnSideGate(w, {
+      style: 'chain', lane: 0, z: 180 + i * 52,
+      gate: createGate({ kind: 'add', start: 1, perSecond: 4, max: 2 }),
+    });
+  }
+  run(w, 3, { targetX: laneCenter(0) });
+  assert.equal(w.events.filter((e) => e.type === 'sideGatePass' && e.opened).length, 5);
+  assert.ok(w.player.squad >= PLAYER.startSquad + 8, `expected upgraded chain payout, got ${w.player.squad}`);
+});
+
+test('lane-locked stampede enemies hold their corridor far away and peel in close', () => {
+  const w = disarm(quiet());
+  w.player.x = laneCenter(3);
+  const e = spawnEnemy(w, 'grunt', 0, 560, { laneLock: true });
+  run(w, 0.8, { targetX: laneCenter(3) });
+  assert.equal(e.x, 0, 'stays in its corridor while z > 340');
+  run(w, 1.4, { targetX: laneCenter(3) });
+  assert.ok(e.x > 40, `peels toward the player once close, x=${e.x}`);
 });
 
 // ------------------------------------------------------------------ squad, loot, bosses

@@ -1,12 +1,12 @@
 import {
-  ROAD, PLAYER, ENEMIES, LIMITS, clamp, laneOf, squadRadius, squadPower, squadStreams,
+  ROAD, PLAYER, ENEMIES, LIMITS, clamp, laneCenter, laneOf, squadRadius, squadPower, squadStreams,
   enemyHpScale, enemySpeedScale, biteDamage, xpForLevel, comboMultiplier, comboTier,
 } from './config.js';
 import { createRng } from './rng.js';
 import { buildWave } from './waves.js';
 import { weaponProfile, MAX_WEAPON_LEVEL } from './weapons.js';
 import {
-  rollGatePair, chargeGate, gateLabel, gateValue, isBlue, isMaxed,
+  rollGatePair, rollSideVault, rollChainGates, chargeGate, gateLabel, gateValue, isBlue, isMaxed,
   squadAfterGate, weaponAfterGate, RATE_BUFF_SECONDS,
 } from './gates.js';
 import { deriveStats, draftCards, recruitsFor } from './upgrades.js';
@@ -46,7 +46,7 @@ export function createWorld({ seed = 1, wave = 1 } = {}) {
     score: 0, combo: 0, comboT: 0,
     revives: 1,
     cause: '', // what finished the squad off
-    enemies: [], bullets: [], gates: [], gems: [], pickups: [], orbs: [], slams: [], lobs: [],
+    enemies: [], bullets: [], gates: [], sideGates: [], gems: [], pickups: [], orbs: [], slams: [], lobs: [],
     tide: 0, pain: 0, // the state of the war, for the show only
     beam: null, beamPulse: 0,
     events: [],
@@ -70,17 +70,37 @@ export const findBoss = (w) => w.enemies.find((e) => e.def.boss) ?? null;
 
 // ---------------------------------------------------------------- spawning
 
-export function spawnEnemy(w, type, x, z) {
+export function spawnEnemy(w, type, x, z, opts = {}) {
   const def = ENEMIES[type];
   if (!def.boss && w.enemies.length >= LIMITS.enemies) return null;
   const hp = def.hp * enemyHpScale(w.wave);
   const e = {
     id: w.nextId++, type, def, x, z, hp, maxHp: hp, r: def.radius,
-    offset: w.rng.range(-1, 1), biteT: 0, flash: 0, age: w.rng.range(0, 6), dead: false,
+    offset: w.rng.range(-1, 1), biteT: 0, flash: 0, age: w.rng.range(0, 6),
+    laneLock: !!opts.laneLock, dead: false,
   };
   if (def.boss) Object.assign(e, { attackT: 2.2, attackN: 0, fightT: 0 });
   w.enemies.push(e);
   return e;
+}
+
+export function spawnSideGate(w, { style, lane, z, gate, armor = 0, gold = false }) {
+  const sg = {
+    id: w.nextId++,
+    style,
+    lane,
+    x: laneCenter(lane),
+    halfW: ROAD.laneWidth * 0.46,
+    z,
+    gate,
+    armor,
+    maxArmor: armor,
+    flash: 0,
+    gold,
+    done: false,
+  };
+  w.sideGates.push(sg);
+  return sg;
 }
 
 function runScript(w, dt) {
@@ -92,8 +112,19 @@ function runScript(w, dt) {
     if (s.kind === 'gates') {
       const pair = rollGatePair(w.rng, { wave: w.wave, weapon: w.player.weapon, squad: w.player.squad, troops: w.player.troops, recruit: s.recruit });
       w.gates.push({ id: w.nextId++, z: ROAD.spawnZ, pair });
+    } else if (s.kind === 'sideGate') {
+      const ctx = { wave: w.wave, weapon: w.player.weapon, squad: w.player.squad, troops: w.player.troops };
+      if (s.style === 'vault') {
+        const rolled = rollSideVault(w.rng, { ...ctx, tier: s.tier ?? 0 });
+        spawnSideGate(w, { style: 'vault', lane: s.lane, z: s.z, ...rolled });
+      } else {
+        const items = rollChainGates(w.rng, { ...ctx, count: s.count });
+        items.forEach((item, i) => {
+          spawnSideGate(w, { style: 'chain', lane: s.lane, z: s.z + i * s.gap, gate: item.gate, gold: item.gold });
+        });
+      }
     } else {
-      spawnEnemy(w, s.type, s.x, s.z);
+      spawnEnemy(w, s.type, s.x, s.z, { laneLock: s.laneLock });
       if (s.kind === 'boss') emit(w, 'bossSpawn', { boss: s.type });
     }
   }
@@ -233,13 +264,18 @@ function volleyDamage(w, profile) {
   return PLAYER.baseDps * profile.power * profile.interval * squadPower(w.player.squad) * w.stats.damage * comboBonus;
 }
 
-// The first gate on this x that still soaks up fire, or null.
-function gateInPath(w, x, zMin, zMax) {
+// The first full-width gate or side-lane gate on this x that still soaks up fire, or null.
+function blockerInPath(w, x, zMin, zMax) {
   let best = null;
   for (const row of w.gates) {
     if (row.z <= zMin || row.z > zMax) continue;
     const gate = row.pair[x < 0 ? 0 : 1];
-    if (!isMaxed(gate) && (!best || row.z < best.row.z)) best = { row, gate };
+    if (!isMaxed(gate) && (!best || row.z < best.z)) best = { kind: 'pair', row, gate, z: row.z };
+  }
+  for (const sg of w.sideGates) {
+    if (sg.done || sg.z <= zMin || sg.z > zMax) continue;
+    if (Math.abs(x - sg.x) > sg.halfW) continue;
+    if ((sg.armor > 0 || !isMaxed(sg.gate)) && (!best || sg.z < best.z)) best = { kind: 'side', sg, z: sg.z };
   }
   return best;
 }
@@ -249,6 +285,27 @@ function soakIntoGate(w, row, gate, seconds, x) {
   emit(w, 'gateHit', { row: row.id, side: row.pair.indexOf(gate), x, z: row.z, ...result });
 }
 
+function hitSideGate(w, sg, { dmg, seconds, x, splash = 0, evolved = false }) {
+  if (sg.armor > 0) {
+    const roll = rollDamage(w, dmg * w.stats.gateCharge);
+    sg.armor = Math.max(0, sg.armor - roll.dmg);
+    sg.flash = 0.08;
+    const cracked = sg.armor <= 0;
+    emit(w, 'sideGateHit', {
+      id: sg.id, style: sg.style, lane: sg.lane, x, z: sg.z,
+      dmg: roll.dmg, crit: roll.crit, armor: sg.armor, maxArmor: sg.maxArmor, cracked,
+    });
+    if (cracked) emit(w, 'vaultCrack', { id: sg.id, lane: sg.lane, x: sg.x, z: sg.z, label: gateLabel(sg.gate), gold: sg.gold });
+    if (splash) explode(w, x, sg.z, splash, roll.dmg * 0.65, evolved ? 'nukelet' : 'rocket');
+    return;
+  }
+  if (!isMaxed(sg.gate)) {
+    const res = chargeGate(sg.gate, seconds * w.stats.gateCharge);
+    sg.flash = 0.06;
+    emit(w, 'sideGateHit', { id: sg.id, style: sg.style, lane: sg.lane, x, z: sg.z, ...res });
+  }
+}
+
 function fire(w, dt) {
   const p = w.player;
   const profile = weaponProfile(p.weapon, w.stats.extraShots);
@@ -256,8 +313,8 @@ function fire(w, dt) {
   w.beam = null;
 
   if (profile.beam) {
-    const soak = gateInPath(w, p.x, 0, PLAYER.bulletRange);
-    const reach = soak ? soak.row.z : PLAYER.bulletRange;
+    const soak = blockerInPath(w, p.x, 0, PLAYER.bulletRange);
+    const reach = soak ? soak.z : PLAYER.bulletRange;
     w.beam = { x: p.x, width: profile.width, z: reach, evolved: profile.evolved };
     p.fireT -= dt;
     if (p.fireT > 0) return;
@@ -273,7 +330,10 @@ function fire(w, dt) {
       hitEnemy(w, e, roll.dmg, { crit: roll.crit });
     }
     if (targets.length && !soak) w.beam.z = Math.max(...targets.map((e) => e.z)) + 40;
-    if (soak) soakIntoGate(w, soak.row, soak.gate, profile.interval, p.x);
+    if (soak) {
+      if (soak.kind === 'pair') soakIntoGate(w, soak.row, soak.gate, profile.interval, p.x);
+      else hitSideGate(w, soak.sg, { dmg, seconds: profile.interval, x: p.x });
+    }
     if (++w.beamPulse % 3 === 0) emit(w, 'shoot', { weapon: 'laser', x: p.x, evolved: profile.evolved });
     return;
   }
@@ -391,10 +451,10 @@ function stepBullets(w, dt) {
   }
   for (const b of w.bullets) {
     if (b.dead) continue;
-    const soak = gateInPath(w, b.x, b.prevZ - ROAD.scroll * dt, b.z);
+    const soak = b.kind === 'mech' ? null : blockerInPath(w, b.x, b.prevZ - ROAD.scroll * dt, b.z);
     for (const e of w.enemies) {
       if (e.dead || b.hit?.has(e.id) || !bulletHits(b, e)) continue;
-      if (soak && e.z > soak.row.z) continue;
+      if (soak && e.z > soak.z) continue;
       const roll = rollDamage(w, b.dmg);
       if (b.splash) {
         explode(w, b.x, e.z, b.splash, roll.dmg, b.evolved ? 'nukelet' : 'rocket');
@@ -407,7 +467,8 @@ function stepBullets(w, dt) {
       if (b.dead) break;
     }
     if (!b.dead && soak) {
-      soakIntoGate(w, soak.row, soak.gate, b.charge, b.x);
+      if (soak.kind === 'pair') soakIntoGate(w, soak.row, soak.gate, b.charge, b.x);
+      else hitSideGate(w, soak.sg, { dmg: b.dmg, seconds: b.charge, x: b.x, splash: b.splash, evolved: b.evolved });
       b.dead = true;
     }
   }
@@ -440,9 +501,11 @@ function stepEnemies(w, dt) {
       continue;
     }
     e.z -= (ROAD.scroll + e.def.speed * speedScale) * dt;
-    if (e.z < 620 && e.z > 0 && e.def.home) {
+    const homeZ = e.laneLock ? 340 : 620;
+    if (e.z < homeZ && e.z > 0 && e.def.home) {
       const want = p.x + e.offset * reach;
-      e.x += clamp(want - e.x, -e.def.home * speedScale * dt, e.def.home * speedScale * dt);
+      const homeRate = e.def.home * (e.laneLock ? 1.15 : 1) * speedScale * dt;
+      e.x += clamp(want - e.x, -homeRate, homeRate);
     }
     if (e.z < reach * 0.55 + e.r && e.z > -reach * 0.7 && Math.abs(e.x - p.x) < reach * 0.85 + e.r) {
       if (p.invuln > 0) {
@@ -533,6 +596,27 @@ function stepHazards(w, dt) {
 
 // ---------------------------------------------------------------- gates and loot
 
+function applyGateReward(w, gate) {
+  const p = w.player;
+  const blue = isBlue(gate);
+  if (gate.kind === 'pickup') {
+    usePickup(w, gate.pickup);
+  } else if (gate.kind === 'weapon') {
+    const next = weaponAfterGate(p.weapon, gate);
+    if (blue && next.id === p.weapon.id && next.level === p.weapon.level) growSquad(w, recruitsFor(w.wave));
+    p.weapon = next;
+    p.fireT = Math.min(p.fireT, 0.1);
+  } else if (gate.kind === 'rate') {
+    p.rateMul = gateValue(gate);
+    p.rateT = RATE_BUFF_SECONDS;
+  } else if (gate.kind === 'recruit') {
+    if (blue) recruitTroops(w, gate.troop, gateValue(gate));
+  } else {
+    setSquad(p, squadAfterGate(p.squad, gate));
+  }
+  w.run.peakSquad = Math.max(w.run.peakSquad, p.squad);
+}
+
 function stepGates(w, dt) {
   const p = w.player;
   for (const row of w.gates) {
@@ -544,25 +628,41 @@ function stepGates(w, dt) {
     const blue = isBlue(gate);
     const label = gateLabel(gate);
     const before = p.squad;
-    if (gate.kind === 'weapon') {
-      const next = weaponAfterGate(p.weapon, gate);
-      if (blue && next.id === p.weapon.id && next.level === p.weapon.level) growSquad(w, recruitsFor(w.wave));
-      p.weapon = next;
-      p.fireT = Math.min(p.fireT, 0.1);
-    } else if (gate.kind === 'rate') {
-      p.rateMul = gateValue(gate);
-      p.rateT = RATE_BUFF_SECONDS;
-    } else {
-      if (gate.kind === 'recruit') {
-        if (blue) recruitTroops(w, gate.troop, gateValue(gate));
-      } else setSquad(p, squadAfterGate(p.squad, gate));
-      w.run.peakSquad = Math.max(w.run.peakSquad, p.squad);
-    }
+    applyGateReward(w, gate);
     w.run.gates += 1;
     if (blue) w.score += 50 * w.wave;
     emit(w, 'gatePass', { side, kind: gate.kind, blue, label, delta: p.squad - before, weapon: gate.weapon });
   }
   w.gates = w.gates.filter((r) => r.z > ROAD.despawnZ);
+}
+
+function stepSideGates(w, dt) {
+  const p = w.player;
+  for (const sg of w.sideGates) {
+    sg.z -= ROAD.scroll * dt;
+    sg.flash = Math.max(0, sg.flash - dt);
+    if (sg.z > 0 || sg.done) continue;
+    sg.done = true;
+    // Collect only if the squad overlaps this side lane.
+    if (Math.abs(p.x - sg.x) > 52) continue;
+    if (sg.armor > 0) {
+      emit(w, 'sideGatePass', {
+        id: sg.id, style: sg.style, lane: sg.lane, x: sg.x, opened: false, blue: false,
+        kind: sg.gate.kind, label: { big: 'SEALED!', small: '' }, delta: 0, gold: false,
+      });
+      continue;
+    }
+    const label = gateLabel(sg.gate);
+    const before = p.squad;
+    applyGateReward(w, sg.gate);
+    w.run.gates += 1;
+    w.score += (sg.style === 'vault' ? 120 : 25) * w.wave;
+    emit(w, 'sideGatePass', {
+      id: sg.id, style: sg.style, lane: sg.lane, x: sg.x, opened: true, blue: true,
+      kind: sg.gate.kind, label, delta: p.squad - before, weapon: sg.gate.weapon, gold: sg.gold,
+    });
+  }
+  w.sideGates = w.sideGates.filter((sg) => sg.z > ROAD.despawnZ);
 }
 
 function stepLoot(w, dt) {
@@ -737,6 +837,7 @@ export function stepWorld(w, dt, input = {}) {
   stepPlayer(w, dt, input);
   runScript(w, dt);
   stepGates(w, dt);
+  stepSideGates(w, dt);
   fire(w, dt);
   fireDrones(w, dt);
   fireTroops(w, dt);

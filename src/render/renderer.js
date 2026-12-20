@@ -159,6 +159,59 @@ export function createRenderer(canvas) {
         }
         if (e.flipped) shake(0.12);
         break;
+      case 'sideGateHit': {
+        const s = view.scale(e.z) * u;
+        const hx = px(e.x, e.z);
+        const hy = py(e.z) - 34 * s;
+        if (e.style === 'vault' && e.dmg) {
+          damageNumber({ id: -e.id, x: e.x, z: e.z, r: 12, dmg: e.dmg, crit: e.crit, quiet: false });
+          gatePulse.set(`sg:${e.id}`, 0.7);
+          particles.burst(hx, hy, e.crit ? 6 : 3, {
+            speed: 260 * s + 70, life: 0.32, size: (e.crit ? 10 : 7) * Math.max(0.5, s),
+            colors: e.crit ? ['gold', 'white', 'red'] : ['red', 'orange', 'white'], kind: 'chunk', gravity: 780 * s,
+          });
+        } else if (e.changed) {
+          gatePulse.set(`sg:${e.id}`, 1.15);
+          particles.burst(hx, hy, 5, { speed: 220 * s + 60, life: 0.28, size: 7, colors: ['cyan', 'white', 'blue'], kind: 'spark' });
+        }
+        break;
+      }
+      case 'vaultCrack': {
+        const s = view.scale(e.z) * u;
+        const cx = px(e.x, e.z);
+        const cy = py(e.z) - 36 * s;
+        particles.burst(cx, cy, 24, { speed: 520 * s + 120, life: 0.58, size: 12 * Math.max(0.55, s), colors: ['red', 'orange', 'white'], kind: 'chunk', gravity: 880 * s });
+        particles.burst(cx, cy, 18, { speed: 440 * s + 100, life: 0.45, size: 15 * Math.max(0.55, s), colors: e.gold ? ['gold', 'white', 'cyan'] : ['cyan', 'blue', 'white'] });
+        particles.ring(cx, cy, 125 * s + 25, e.gold ? 'gold' : 'cyan', 0.4);
+        float('CRACKED!', cx, cy - 42 * s, 32 * u + 8, e.gold ? C.gold : '#8fe6ff', 0.85);
+        shake(0.24);
+        break;
+      }
+      case 'sideGatePass': {
+        const x = px(e.x, 0);
+        const y = py(0);
+        if (!e.opened) {
+          particles.burst(x, y - 34 * u, 16, { speed: 440, life: 0.45, size: 10, colors: ['red', 'orange', 'white'], kind: 'chunk', gravity: 840 });
+          float('SEALED!', x, y - 115 * u, 36 * u + 8, '#ff8a9a', 0.85);
+          shake(0.22);
+          break;
+        }
+        const colors = e.gold ? ['gold', 'white', 'cyan'] : ['blue', 'cyan', 'white'];
+        const big = e.style === 'vault' || e.gold;
+        particles.burst(x, y - 36 * u, big ? 34 : 12, { speed: big ? 600 : 380, life: big ? 0.55 : 0.35, size: big ? 14 : 10, colors });
+        if (big) {
+          particles.burst(x, y - 36 * u, 14, { speed: 520, life: 0.65, size: 11, colors, kind: 'chunk', gravity: 880 });
+          particles.ring(px(w.player.x, 0), y, 150 * u, e.gold ? 'gold' : 'cyan', 0.48);
+          flash(e.gold ? C.gold : C.blue, 0.24);
+          fx.zoom = Math.max(fx.zoom, 0.04);
+          shake(0.16);
+        }
+        fx.squadPop = Math.max(fx.squadPop, big ? 1 : 0.72);
+        if (e.kind === 'recruit' || e.kind === 'pickup') break;
+        const label = e.kind === 'weapon' ? `${e.label.big}!` : e.label.big;
+        float(label, x, y - (big ? 132 : 102) * u, (big ? 46 : 32) * u + 10, e.gold ? C.gold : '#8fe6ff', big ? 1.1 : 0.65);
+        break;
+      }
       case 'gatePass': {
         const x = px(e.side ? 100 : -100, 0);
         const y = py(0);
@@ -388,6 +441,141 @@ export function createRenderer(canvas) {
       }
       ctx.globalAlpha = 1;
     });
+  }
+
+  // Single-lane side powerups: armored HP pedestals ("vault") and rapid-fire
+  // stacked "+1" conveyor chains ("chain"). No per-frame gradients for 60 FPS.
+  function drawSideGate(sg) {
+    if (sg.done) return;
+    const s = view.scale(sg.z) * view.unit;
+    const y = view.y(sg.z);
+    const fade = Math.min(1, (ROAD.spawnZ + 220 - sg.z) / 140 + 0.15);
+    if (fade <= 0.1) return;
+    const x0 = view.x(sg.x - sg.halfW, sg.z);
+    const x1 = view.x(sg.x + sg.halfW, sg.z);
+    const w = x1 - x0;
+    const mid = (x0 + x1) / 2;
+    const pulse = gatePulse.get(`sg:${sg.id}`) ?? 0;
+    const label = gateLabel(sg.gate);
+    ctx.globalAlpha = fade;
+
+    if (sg.style === 'vault' && sg.armor > 0) {
+      const hpFrac = Math.max(0, sg.armor / Math.max(1, sg.maxArmor));
+      const pedH = 54 * s;
+      const capH = 10 * s;
+      const hitBump = sg.flash > 0 ? 3 * s : 0;
+      const py = y - pedH - hitBump;
+
+      // Ground shadow + crumbling rubble chunks once damaged.
+      shadow(mid, y + 2 * s, w * 0.54);
+      // 3D top cap of the red pedestal
+      ctx.fillStyle = sg.flash > 0 ? '#ffb3c0' : '#ff4d6a';
+      ctx.fillRect(x0 + 3 * s, py - capH, w - 6 * s, capH);
+      // Main crimson armored face
+      ctx.fillStyle = sg.flash > 0 ? '#ff6a84' : '#c81434';
+      ctx.fillRect(x0, py, w, pedH);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x0, py, w, 6 * s);
+      ctx.strokeStyle = C.ink;
+      ctx.lineWidth = Math.max(1.4, 2.6 * s);
+      ctx.strokeRect(x0, py, w, pedH);
+      ctx.strokeStyle = '#ff8096';
+      ctx.lineWidth = Math.max(1, 1.5 * s);
+      ctx.strokeRect(x0 + 2 * s, py + 2 * s, w - 4 * s, pedH - 4 * s);
+
+      // Damage cracks & rubble blocks at the base as you chew through it.
+      if (hpFrac < 0.75) {
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = Math.max(1.2, 2.2 * s);
+        ctx.beginPath();
+        ctx.moveTo(x0 + w * 0.18, py + pedH * 0.18);
+        ctx.lineTo(x0 + w * 0.34, py + pedH * 0.44);
+        ctx.lineTo(x0 + w * 0.24, py + pedH * 0.72);
+        if (hpFrac < 0.42) {
+          ctx.moveTo(x0 + w * 0.82, py + pedH * 0.22);
+          ctx.lineTo(x0 + w * 0.64, py + pedH * 0.52);
+          ctx.lineTo(x0 + w * 0.76, py + pedH * 0.82);
+        }
+        ctx.stroke();
+        // Rubble pile at the feet of the pedestal
+        ctx.fillStyle = '#c8d0df';
+        const rubble = hpFrac < 0.42 ? 4 : 2;
+        for (let i = 0; i < rubble; i++) {
+          const rx = x0 + w * (0.14 + i * 0.22);
+          const rw = (9 + (i % 2) * 4) * s;
+          const rh = (7 + (i % 3) * 3) * s;
+          ctx.fillRect(rx, y - rh, rw, rh);
+          ctx.strokeRect(rx, y - rh, rw, rh);
+        }
+      }
+
+      // Big bold HP countdown on the pedestal face.
+      text.draw(ctx, shortNumber(Math.ceil(sg.armor)), mid, py + pedH * 0.48, 34 * s * (1 + pulse * 0.18), '#ffffff', w * 0.86);
+      // Thin HP bar along the bottom of the pedestal.
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(x0 + w * 0.1, y - 9 * s, w * 0.8, 5 * s);
+      ctx.fillStyle = '#ff9cb0';
+      ctx.fillRect(x0 + w * 0.1, y - 9 * s, w * 0.8 * hpFrac, 5 * s);
+
+      // Gleaming Reward Signboard perched on top of the pedestal!
+      const signH = 44 * s;
+      const signY = py - capH - signH - 2 * s;
+      const trim = sg.gold ? C.gold : '#a8ecff';
+      ctx.fillStyle = sg.gold ? 'rgba(34,20,6,0.92)' : 'rgba(10,24,52,0.92)';
+      ctx.fillRect(x0 - 2 * s, signY, w + 4 * s, signH);
+      ctx.fillStyle = sg.gold ? 'rgba(255,210,63,0.22)' : 'rgba(140,235,255,0.22)';
+      ctx.fillRect(x0 - 2 * s, signY, w + 4 * s, signH * 0.35);
+      ctx.strokeStyle = trim;
+      ctx.lineWidth = Math.max(1.5, 2.8 * s);
+      ctx.strokeRect(x0 - 2 * s, signY, w + 4 * s, signH);
+      if (sg.gate.kind === 'recruit') {
+        const mech = sg.gate.troop === 'mech';
+        for (let i = 0; i < sg.gate.max; i++) {
+          const hop = Math.abs(Math.sin(time * 8 + i)) * 5 * s;
+          sprite(sprites.soldier[sg.gate.troop], mid + (i - (sg.gate.max - 1) / 2) * 26 * s, signY - hop, s * (mech ? 0.72 : 0.95));
+        }
+      }
+      text.draw(ctx, label.big, mid, signY + signH * 0.42, 31 * s, sg.gold ? C.gold : '#ffffff', w * 0.92);
+      text.draw(ctx, label.small, mid, signY + signH * 0.79, 14 * s, '#ffffff', w * 0.92);
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    // Unlocked vault portal OR conveyor chain gate.
+    const isChain = sg.style === 'chain';
+    const isGold = sg.gold;
+    const h = (isChain ? (isGold ? 66 : 54) : 82) * s + pulse * 4 * s;
+    const main = isGold ? C.gold : C.blue;
+    ctx.fillStyle = isGold ? 'rgba(255,186,28,0.74)' : isChain ? 'rgba(22,165,255,0.78)' : 'rgba(26,184,255,0.68)';
+    ctx.fillRect(x0, y - h, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.24)';
+    ctx.fillRect(x0, y - h, w, h * 0.22);
+    if (pulse > 0 || sg.flash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.65, Math.max(pulse * 0.4, sg.flash * 5))})`;
+      ctx.fillRect(x0, y - h, w, h);
+    }
+    ctx.strokeStyle = isGold ? '#fff3b0' : '#a8ecff';
+    ctx.lineWidth = Math.max(1.3, 2.5 * s);
+    ctx.strokeRect(x0, y - h, w, h);
+    ctx.fillStyle = main;
+    const post = 5.5 * s;
+    for (const px of [x0, x1]) ctx.fillRect(px - post / 2, y - h - 4 * s, post, h + 6 * s);
+
+    if (sg.gate.kind === 'recruit') {
+      const mech = sg.gate.troop === 'mech';
+      for (let i = 0; i < sg.gate.max; i++) {
+        const hop = Math.abs(Math.sin(time * 9 + i)) * 6 * s;
+        sprite(sprites.soldier[sg.gate.troop], mid + (i - (sg.gate.max - 1) / 2) * 26 * s, y - h - hop, s * (mech ? 0.78 : 1.0));
+      }
+    }
+    if (isChain && !isGold) {
+      text.draw(ctx, label.big, mid, y - h * 0.48, 38 * s * (1 + pulse * 0.24), '#ffffff', w * 0.88);
+    } else {
+      const isGun = sg.gate.kind === 'weapon';
+      text.draw(ctx, label.big, mid, y - h * 0.62, (isGun ? 28 : 40) * s * (1 + pulse * 0.2), '#ffffff', w * 0.9);
+      text.draw(ctx, label.small, mid, y - h * 0.26, 16 * s, isGold ? '#fff8d6' : C.gold, w * 0.9);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawEnemy(e) {
@@ -758,6 +946,7 @@ export function createRenderer(canvas) {
     const scene = [];
     for (const e of w.enemies) if (e.z < ROAD.spawnZ + 40) scene.push([e.z, drawEnemy, e]);
     for (const r of w.gates) scene.push([r.z, drawGateRow, r]);
+    for (const sg of w.sideGates) if (sg.z < ROAD.spawnZ + 260) scene.push([sg.z, drawSideGate, sg]);
     for (const g of w.gems) if (g.z < ROAD.spawnZ) scene.push([g.z, drawGem, g]);
     for (const k of w.pickups) scene.push([k.z, drawPickup, k]);
     for (const o of w.orbs) scene.push([o.z, drawOrb, o]);

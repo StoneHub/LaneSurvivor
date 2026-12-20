@@ -75,7 +75,7 @@ export const squadPower = (squad) => Math.pow(Math.max(1, squad) / PLAYER.startS
 export const squadStreams = (squad) => Math.min(4, Math.floor(squad / 25));
 
 // Exponential on purpose: upgrades add up, so every run ends eventually.
-export const enemyHpScale = (wave) => 1.2 * 1.6 ** (wave - 1);
+export const enemyHpScale = (wave) => 1.2 * 1.67 ** (wave - 1);
 export const enemySpeedScale = (wave) => Math.min(1.8, 1 + 0.045 * (wave - 1));
 
 // Squad lost to one bite: a flat part that hurts small squads, plus a share of

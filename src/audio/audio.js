@@ -33,6 +33,8 @@ export function createAudio({ muted = false, music = true } = {}) {
   let startAt = 0;
   let gemRun = 0;
   let gemAt = 0;
+  let chainRun = 0;
+  let chainAt = 0;
   const last = {};
 
   // Browsers only allow sound after a tap or key press.
@@ -139,6 +141,37 @@ export function createAudio({ muted = false, music = true } = {}) {
     gatePass(e) {
       if (e.blue) { arp([0, 7, 12, 16, 19], 0.04, { vol: 0.15, dur: 0.22 }); hiss(0.35, { vol: 0.12, from: 800, to: 9000, type: 'highpass' }); }
       else { tone(200, 0.4, { type: 'sawtooth', vol: 0.22, to: 60 }); tone(212, 0.4, { type: 'sawtooth', vol: 0.18, to: 56 }); }
+    },
+    sideGateHit(e) {
+      if (e.style === 'vault') {
+        if (throttled('vaultHit', 0.05)) return;
+        const frac = e.maxArmor ? 1 - e.armor / e.maxArmor : 0;
+        tone(170 + frac * 220, 0.055, { type: 'triangle', vol: 0.09, to: 95 });
+        hiss(0.035, { vol: 0.05, from: 2200, to: 600 });
+        return;
+      }
+      if (!e.changed || throttled('sideGate', 0.04)) return;
+      tone(520, 0.06, { type: 'triangle', vol: 0.08, to: 760 });
+    },
+    vaultCrack() {
+      boom(0.75);
+      arp([0, 4, 7, 12, 16], 0.04, { type: 'triangle', vol: 0.15, dur: 0.22 });
+    },
+    sideGatePass(e) {
+      if (!e.opened) {
+        tone(160, 0.22, { type: 'sawtooth', vol: 0.18, to: 70 });
+        return;
+      }
+      if (e.style === 'chain' && !e.gold) {
+        const now = ac.currentTime;
+        chainRun = now - chainAt < 1.1 ? chainRun + 1 : 0;
+        chainAt = now;
+        const n = PENTA[Math.min(PENTA.length - 1, chainRun)];
+        tone(F4 * semitone(n), 0.11, { type: 'triangle', vol: 0.14, to: F4 * semitone(n + 2) });
+        return;
+      }
+      arp([0, 7, 12, 16, 19, 24], 0.038, { vol: 0.16, dur: 0.24 });
+      hiss(0.32, { vol: 0.11, from: 900, to: 9500, type: 'highpass' });
     },
     hurt() { if (throttled('hurt', 0.1)) return; tone(240, 0.2, { type: 'sawtooth', vol: 0.2, to: 70 }); hiss(0.14, { vol: 0.2, from: 1800, to: 200 }); },
     slamWarn() { for (const at of [0, 0.22, 0.44]) tone(740, 0.1, { vol: 0.11, at }); },
