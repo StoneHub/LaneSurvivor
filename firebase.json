@@ -2,13 +2,9 @@
   "hosting": [
     {
       "target": "game",
-      "public": "dist",
-      "ignore": [
-        "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "rewrites": []
+      "public": "old-site",
+      "rewrites": [{ "source": "**", "destination": "/index.html" }],
+      "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
     }
   ]
 }

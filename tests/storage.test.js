@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSave, writeSave, recordRun } from '../src/ui/storage.js';
+import { loadSave, writeSave, recordRun, adoptOldSave } from '../src/ui/storage.js';
 
 const memory = (initial) => {
   let value = initial;
@@ -36,4 +36,20 @@ test('corrupt, hostile or missing storage falls back to defaults', () => {
     assert.deepEqual(save.settings, { sound: true, music: true, shake: true, numbers: true });
     assert.doesNotThrow(() => writeSave(save, store));
   }
+});
+
+test('a save sent from the old address is kept, and never lowers a record', () => {
+  const link = (save) => `#save=${encodeURIComponent(JSON.stringify(save))}`;
+  const settings = { sound: false, music: true, shake: false, numbers: true };
+  const fresh = memory();
+  assert.equal(adoptOldSave(link({ best: 900, bestWave: 5, settings }), fresh), true);
+  assert.deepEqual(loadSave(fresh), { best: 900, bestWave: 5, settings });
+
+  const played = memory(JSON.stringify({ best: 1000, bestWave: 3, settings: { sound: true } }));
+  adoptOldSave(link({ best: 900, bestWave: 5, settings }), played);
+  assert.deepEqual([loadSave(played).best, loadSave(played).bestWave, loadSave(played).settings.sound], [1000, 5, true]);
+
+  for (const hash of ['', '#', '#other=1']) assert.equal(adoptOldSave(hash, fresh), false);
+  adoptOldSave('#save={nope', fresh);
+  assert.equal(loadSave(fresh).best, 900);
 });

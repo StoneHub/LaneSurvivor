@@ -5,3 +5,4 @@ dist/
 gemini-artifacts/
 gha-creds-*.json
 soundtrack.wav
+.wrangler/

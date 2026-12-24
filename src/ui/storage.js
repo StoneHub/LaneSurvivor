@@ -29,6 +29,19 @@ export function recordRun(save, { score, wave }) {
   save.bestWave = Math.max(save.bestWave, wave);
 }
 
+// The game used to live at lane-survivor.web.app. That address now sends players
+// here with their save in the link, since a browser keeps saves per address.
+export function adoptOldSave(hash, store = safeStore()) {
+  const raw = new URLSearchParams(hash.slice(1)).get('save');
+  if (!raw) return false;
+  const old = loadSave({ getItem: () => raw });
+  let save = old;
+  try { if (store?.getItem(KEY)) save = loadSave(store); } catch { /* nothing saved here */ }
+  recordRun(save, { score: old.best, wave: old.bestWave });
+  writeSave(save, store);
+  return true;
+}
+
 function safeStore() {
   try { return globalThis.localStorage; } catch { return null; }
 }
