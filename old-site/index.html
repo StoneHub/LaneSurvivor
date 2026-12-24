@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lane Survivor has moved</title>
+  <link rel="canonical" href="https://lane-survivor.monroes.space/" />
+  <script>
+    // Browsers keep saves per address, so the best score travels in the link.
+    var save = null;
+    try { save = localStorage.getItem('lane-survivor:v1'); } catch (e) { /* private browsing */ }
+    location.replace('https://lane-survivor.monroes.space/' + location.search + (save ? '#save=' + encodeURIComponent(save) : ''));
+  </script>
+</head>
+<body>
+  <p>Lane Survivor has moved to <a href="https://lane-survivor.monroes.space/">lane-survivor.monroes.space</a>.</p>
+</body>
+</html>

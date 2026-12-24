@@ -2,7 +2,7 @@
 
 The game you see in the ads, except it's real and it's balanced. Nobody asked for the sax player. Slide your squad between lanes, shoot the **red** gates until they turn **blue**, and walk a small army into a wall of angry blobs.
 
-**[Play it at lane-survivor.web.app](https://lane-survivor.web.app)**
+**[Play it at lane-survivor.monroes.space](https://lane-survivor.monroes.space)**
 
 <p>
   <img src="docs/media/recruit.gif" width="240" alt="The squad shoots a red recruit gate until a mech signs up" />
@@ -85,7 +85,7 @@ Add `?seed=7` to the address to fix a run and `?bot=1` to watch the bot play it.
 
 ## More
 
-- [DEPLOYMENT.md](DEPLOYMENT.md): Firebase Hosting. A push to `main` goes live.
+- [DEPLOYMENT.md](DEPLOYMENT.md): Cloudflare. `npm run deploy` goes live; a push to `main` does not.
 - [ux-concepts](ux-concepts): the concept art this version was built toward.
 - [docs/legacy](docs/legacy): the original October 2025 single-file prototype, kept for old times' sake.
 
