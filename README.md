@@ -85,7 +85,7 @@ Add `?seed=7` to the address to fix a run and `?bot=1` to watch the bot play it.
 
 ## More
 
-- [DEPLOYMENT.md](DEPLOYMENT.md): Cloudflare. `npm run deploy` goes live; a push to `main` does not.
+- [DEPLOYMENT.md](DEPLOYMENT.md): Cloudflare. A push to `main` goes live.
 - [ux-concepts](ux-concepts): the concept art this version was built toward.
 - [docs/legacy](docs/legacy): the original October 2025 single-file prototype, kept for old times' sake.
 

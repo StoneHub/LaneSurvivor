@@ -15,4 +15,4 @@ Read `README.md` for the layout and commands.
 - After touching `src/audio/`, run `npm run soundtrack`. Keep peaks below −1 dB, and keep the 400–1500 Hz band within about 6 dB of the bass, or phones will play only drums.
 - The game knows it is the one from the ads: real and balanced, and it makes fun of itself. Joke text never replaces a tip that helps the player.
 - After a visual change, run `npm run capture` and look at the pictures.
-- Going live is a separate step: `npm run deploy` puts the game on https://lane-survivor.monroes.space. Merging to `main` changes nothing for players. See `DEPLOYMENT.md`.
+- Merging to `main` puts the game live on https://lane-survivor.monroes.space, once `npm test` passes. See `DEPLOYMENT.md`.

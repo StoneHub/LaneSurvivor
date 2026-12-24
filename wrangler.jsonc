@@ -1,6 +1,6 @@
 // Lane Survivor on Cloudflare: static files only, like Bailout and Wave Planet.
 // Monroe asked for the move off Firebase on 2026-12-23.
-// Deploy: npm run deploy
+// Deployed by .github/workflows/deploy.yml on a push to main, or by hand: npm run deploy
 {
   "name": "lane-survivor",
   "compatibility_date": "2026-12-01",
