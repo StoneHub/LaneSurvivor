@@ -2,12 +2,14 @@
 
 The game is live at https://lane-survivor.monroes.space, served by Cloudflare as static files. The setup is in `wrangler.jsonc`.
 
+A push to `main` runs `npm test`, then goes live (`.github/workflows/deploy.yml`). The workflow uses two repo secrets, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
 ```bash
 npm run site      # the site on this machine, served as Cloudflare serves it
-npm run deploy    # test, build and put it live
+npm run deploy    # test, build and put it live by hand
 ```
 
-`npm run deploy` needs a one-time `npx wrangler@4.171.0 login`. Merging to `main` does not deploy. To put the previous version back, run `npx wrangler@4.171.0 rollback`.
+Deploying by hand needs a one-time `npx wrangler@4.171.0 login`. To put the previous version back, run `npx wrangler@4.171.0 rollback`.
 
 ## The old address
 
